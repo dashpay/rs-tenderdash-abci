@@ -395,7 +395,7 @@ mod test {
     #[test]
     fn decode_buffers_ahead_at_most_max_eager_reserve() {
         let mut src = BytesMut::new();
-        tenderdash_proto::prost::encoding::encode_varint(1 << 62, &mut src);
+        tenderdash_proto::prost::encoding::encode_varint(4 * MAX_EAGER_RESERVE as u64, &mut src);
 
         let decoded = Coder::new(usize::MAX).decode(&mut src).unwrap();
 

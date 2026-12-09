@@ -14,7 +14,11 @@ use tokio_util::net::Listener;
 use tracing::info;
 
 use super::{Server, ServerRuntime, codec::Codec};
-use crate::{CancellationToken, Error, RequestDispatcher};
+use crate::{
+    CancellationToken, Error, RequestDispatcher,
+    application::method_name,
+    proto::abci::{Request, request::Value},
+};
 
 /// A TCP-based server for serving a specific ABCI application.
 ///
@@ -129,7 +133,8 @@ where
                 return Ok(());
             };
 
-            let Some(response) = self.app.handle(request.clone()) else {
+            let summary = RequestSummary::from(&request);
+            let Some(response) = self.app.handle(request) else {
                 // `RequestDispatcher` decided to stop receiving new requests:
                 info!("ABCI Application is shutting down");
                 return Ok(());
@@ -137,13 +142,47 @@ where
 
             if let Some(crate::proto::abci::response::Value::Exception(ex)) = response.value.clone()
             {
-                tracing::error!(error = ex.error, ?request, "error processing request")
+                tracing::error!(
+                    error = ex.error,
+                    request = summary.method,
+                    height = summary.height,
+                    round = summary.round,
+                    "error processing request"
+                )
             };
 
             codec.send(response)?;
         }
 
         Err(Error::Cancelled())
+    }
+}
+
+/// Identifies a request in logs without its payload.
+struct RequestSummary {
+    method: Option<&'static str>,
+    height: Option<i64>,
+    round: Option<i32>,
+}
+
+impl From<&Request> for RequestSummary {
+    fn from(request: &Request) -> Self {
+        let (height, round) = match &request.value {
+            Some(Value::PrepareProposal(r)) => (Some(r.height), Some(r.round)),
+            Some(Value::ProcessProposal(r)) => (Some(r.height), Some(r.round)),
+            Some(Value::ExtendVote(r)) => (Some(r.height), Some(r.round)),
+            Some(Value::VerifyVoteExtension(r)) => (Some(r.height), Some(r.round)),
+            Some(Value::FinalizeBlock(r)) => (Some(r.height), Some(r.round)),
+            Some(Value::Query(r)) => (Some(r.height), None),
+            Some(Value::LoadSnapshotChunk(r)) => (i64::try_from(r.height).ok(), None),
+            _ => (None, None),
+        };
+
+        Self {
+            method: request.value.as_ref().map(method_name),
+            height,
+            round,
+        }
     }
 }
 

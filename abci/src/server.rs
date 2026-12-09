@@ -19,6 +19,7 @@ use tokio::{
 };
 pub use tokio_util::sync::CancellationToken;
 
+pub use self::codec::DEFAULT_MAX_MESSAGE_SIZE;
 use self::generic::GenericServer;
 use crate::{Error, application::RequestDispatcher};
 
@@ -80,6 +81,7 @@ where
     bind_address: String,
     cancel: Option<CancellationToken>,
     server_runtime: Option<ServerRuntime>,
+    max_message_size: usize,
 }
 
 impl<'a, App: RequestDispatcher + 'a> ServerBuilder<App> {
@@ -98,6 +100,7 @@ impl<'a, App: RequestDispatcher + 'a> ServerBuilder<App> {
             bind_address: address.to_string(),
             cancel: None,
             server_runtime: None,
+            max_message_size: DEFAULT_MAX_MESSAGE_SIZE,
         }
     }
 
@@ -128,6 +131,7 @@ impl<'a, App: RequestDispatcher + 'a> ServerBuilder<App> {
                 parse_tcp_uri(bind_address),
                 cancel,
                 server_runtime,
+                self.max_message_size,
             )?) as Box<dyn Server + 'a>,
             #[cfg(feature = "unix")]
             "unix" => Box::new(GenericServer::<App, UnixListener>::bind(
@@ -135,6 +139,7 @@ impl<'a, App: RequestDispatcher + 'a> ServerBuilder<App> {
                 bind_address.path(),
                 cancel,
                 server_runtime,
+                self.max_message_size,
             )?) as Box<dyn Server + 'a>,
             _ => panic!(
                 "listen address uses unsupported scheme `{}`",
@@ -152,6 +157,20 @@ impl<'a, App: RequestDispatcher + 'a> ServerBuilder<App> {
     pub fn with_cancel_token(self, cancel: CancellationToken) -> Self {
         Self {
             cancel: Some(cancel),
+            ..self
+        }
+    }
+    /// Set the size limit, in bytes, of one ABCI message body (excluding its
+    /// varint length prefix), applied to incoming requests and outgoing
+    /// responses. Defaults to [`DEFAULT_MAX_MESSAGE_SIZE`] (100 MiB, as in
+    /// Tenderdash).
+    ///
+    /// A request announcing a larger body is rejected as soon as its length
+    /// prefix arrives, and a larger response is not sent; either is logged
+    /// and closes the connection.
+    pub fn with_max_message_size(self, max_message_size: usize) -> Self {
+        Self {
+            max_message_size,
             ..self
         }
     }
@@ -321,5 +340,40 @@ mod tests {
             let addr = parse_tcp_uri(uri);
             assert_eq!(test_case.expect, addr.to_string());
         }
+    }
+
+    #[cfg(feature = "unix")]
+    #[test]
+    fn builder_max_message_size_limits_incoming_requests() {
+        use std::{
+            io::{Read, Write},
+            os::unix::net::UnixStream,
+            time::Duration,
+        };
+
+        struct App;
+        impl crate::Application for App {}
+
+        let socket =
+            std::env::temp_dir().join(format!("abci-size-limit-{}.sock", std::process::id()));
+        let server = crate::ServerBuilder::new(App, &format!("unix://{}", socket.display()))
+            .with_max_message_size(16)
+            .build()
+            .expect("server starts");
+
+        let client = std::thread::spawn(move || {
+            let mut stream = UnixStream::connect(&socket).expect("client connects");
+            std::fs::remove_file(&socket).ok();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(10)))
+                .expect("read timeout set");
+            // Length prefix announcing a 17-byte body.
+            stream.write_all(&[17]).expect("prefix sent");
+            stream.read(&mut [0u8; 1])
+        });
+
+        let _ = server.next_client();
+        let read = client.join().expect("client thread");
+        assert_eq!(read.expect("server closes the connection"), 0);
     }
 }

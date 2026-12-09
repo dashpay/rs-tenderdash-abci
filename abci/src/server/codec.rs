@@ -6,13 +6,10 @@
 
 use std::{fmt::Debug, sync::Arc};
 
-use bytes::{Buf, BufMut, BytesMut};
+use bytes::{Buf, BytesMut};
 use futures::{SinkExt, StreamExt};
 use proto::abci::{Request, Response};
-use tenderdash_proto::prost::{
-    Message,
-    encoding::{decode_varint, encode_varint},
-};
+use tenderdash_proto::prost::{Message, encoding::decode_varint, length_delimiter_len};
 use tokio::{
     io::{AsyncRead, AsyncWrite},
     sync::{
@@ -28,9 +25,34 @@ use tokio_util::{
 use super::ServerRuntime;
 use crate::{CancellationToken, Error, proto};
 
-/// The maximum number of bytes we expect in a varint. We use this to check if
-/// we're encountering a decoding error for a varint.
-pub const MAX_VARINT_LENGTH: usize = 16;
+/// Length of the longest valid varint (a `u64` takes up to 10 bytes).
+const MAX_VARINT_LENGTH: usize = 10;
+
+/// Default limit, in bytes, of one ABCI message body (excluding its varint
+/// length prefix) in either direction.
+///
+/// Matches `maxMsgSize` of Tenderdash's socket transport
+/// (`abci/types/messages.go`), so it fits the largest consensus message,
+/// `max_bytes + max_witness_bytes`, bounded at 99 MiB, plus its envelope.
+pub const DEFAULT_MAX_MESSAGE_SIZE: usize = 104_857_600;
+
+/// An ABCI message exceeds the configured size limit; carried as the source
+/// of an [`std::io::ErrorKind::InvalidData`] [`Error::Connection`].
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum MessageSizeError {
+    /// The peer announced a request larger than the limit.
+    #[error("incoming ABCI request of {size} bytes exceeds the {limit}-byte message size limit")]
+    Request { size: u64, limit: usize },
+    /// The application produced a response larger than the limit.
+    #[error("outgoing ABCI response of {size} bytes exceeds the {limit}-byte message size limit")]
+    Response { size: u64, limit: usize },
+}
+
+impl From<MessageSizeError> for Error {
+    fn from(error: MessageSizeError) -> Self {
+        Error::Connection(std::io::Error::new(std::io::ErrorKind::InvalidData, error))
+    }
+}
 
 pub struct Codec {
     request_rx: Receiver<Request>,
@@ -42,6 +64,7 @@ impl Codec {
         listener: Arc<Mutex<L>>,
         cancel: CancellationToken,
         runtime: &ServerRuntime,
+        max_message_size: usize,
     ) -> Self
     where
         L: Listener + Send + Sync + 'static,
@@ -51,9 +74,13 @@ impl Codec {
         let (request_tx, request_rx) = mpsc::channel::<proto::abci::Request>(1);
         let (response_tx, response_rx) = mpsc::channel::<proto::abci::Response>(1);
 
-        runtime
-            .handle
-            .spawn(Self::worker(listener, request_tx, response_rx, cancel));
+        runtime.handle.spawn(Self::worker(
+            listener,
+            request_tx,
+            response_rx,
+            cancel,
+            max_message_size,
+        ));
 
         Self {
             request_rx,
@@ -71,6 +98,7 @@ impl Codec {
         request_tx: Sender<proto::abci::Request>,
         response_rx: Receiver<proto::abci::Response>,
         cancel: CancellationToken,
+        max_message_size: usize,
     ) where
         L: Listener + Send + Sync,
         L::Addr: Debug,
@@ -93,7 +121,7 @@ impl Codec {
         tracing::info!(?address, "accepted connection");
 
         let stream = Box::pin(stream);
-        let codec = Framed::new(stream, Coder {});
+        let codec = Framed::new(stream, Coder::new(max_message_size));
 
         Self::process_worker_queues(codec, request_tx, response_rx, cancel).await;
     }
@@ -168,38 +196,54 @@ impl Codec {
     }
 }
 
-pub struct Coder;
+/// Length-delimited protobuf codec bounding each message body to
+/// `max_message_size` bytes.
+pub struct Coder {
+    max_message_size: usize,
+}
+
+impl Coder {
+    pub fn new(max_message_size: usize) -> Self {
+        Self { max_message_size }
+    }
+}
 
 impl Decoder for Coder {
     type Error = Error;
     type Item = proto::abci::Request;
 
     fn decode(&mut self, src: &mut BytesMut) -> Result<Option<Self::Item>, Self::Error> {
-        let src_len = src.len();
-
-        let mut tmp = src.clone().freeze();
-        let encoded_len = match decode_varint(&mut tmp) {
+        let mut body = &src[..];
+        let announced = match decode_varint(&mut body) {
             Ok(len) => len,
-            // We've potentially only received a partial length delimiter
-            Err(_) if src_len <= MAX_VARINT_LENGTH => return Ok(None),
+            Err(_) if is_incomplete_varint(src) => return Ok(None),
             Err(e) => return Err(e.into()),
         };
-        let remaining = tmp.remaining() as u64;
-        if remaining < encoded_len {
-            // We don't have enough data yet to decode the entire message
-            Ok(None)
-        } else {
-            let delim_len = src_len - tmp.remaining();
-            // We only advance the source buffer once we're sure we have enough
-            // data to try to decode the result.
-            src.advance(delim_len + (encoded_len as usize));
+        let encoded_len = usize::try_from(announced)
+            .ok()
+            .filter(|len| *len <= self.max_message_size)
+            .ok_or(MessageSizeError::Request {
+                size: announced,
+                limit: self.max_message_size,
+            })?;
+        let delim_len = src.len() - body.len();
 
-            let mut result_bytes = BytesMut::from(tmp.split_to(encoded_len as usize).as_ref());
-            let res = proto::abci::Request::decode(&mut result_bytes)?;
-
-            Ok(Some(res))
+        if body.len() < encoded_len {
+            // Bounded by the limit checked above.
+            src.reserve(encoded_len - body.len());
+            return Ok(None);
         }
+
+        src.advance(delim_len);
+        let message = src.split_to(encoded_len).freeze();
+        Ok(Some(proto::abci::Request::decode(message)?))
     }
+}
+
+/// Whether `buf` is the start of a varint whose terminating byte has not
+/// arrived yet.
+fn is_incomplete_varint(buf: &[u8]) -> bool {
+    buf.len() < MAX_VARINT_LENGTH && buf.iter().all(|byte| byte & 0x80 != 0)
 }
 
 impl Encoder<proto::abci::Response> for Coder {
@@ -210,21 +254,221 @@ impl Encoder<proto::abci::Response> for Coder {
         message: proto::abci::Response,
         dst: &mut BytesMut,
     ) -> Result<(), Self::Error> {
-        let mut buf = BytesMut::new();
-        message.encode(&mut buf)?;
+        let encoded_len = message.encoded_len();
+        if encoded_len > self.max_message_size {
+            return Err(MessageSizeError::Response {
+                size: encoded_len as u64,
+                limit: self.max_message_size,
+            }
+            .into());
+        }
 
-        let buf = buf.freeze();
-        encode_varint(buf.len() as u64, dst);
-        dst.put(buf);
+        dst.reserve(length_delimiter_len(encoded_len) + encoded_len);
+        message.encode_length_delimited(dst)?;
         Ok(())
     }
 }
 
 #[cfg(test)]
 mod test {
+    use bytes::BytesMut;
     use tenderdash_proto::{abci, prost::Message};
     use tokio::{io::AsyncWriteExt, sync::mpsc};
-    use tokio_util::sync::CancellationToken;
+    use tokio_util::{
+        codec::{Decoder, Encoder},
+        sync::CancellationToken,
+    };
+
+    use super::{Coder, DEFAULT_MAX_MESSAGE_SIZE, MessageSizeError};
+    use crate::Error;
+
+    const LIMIT: usize = 1024;
+
+    /// Echo text making the whole message encode to exactly `size` bytes.
+    fn echo_text(size: usize, encoded_len: impl Fn(String) -> usize) -> String {
+        let mut len = size;
+        loop {
+            let overshoot = encoded_len("x".repeat(len))
+                .checked_sub(size)
+                .expect("no echo text of the requested size");
+            if overshoot == 0 {
+                return "x".repeat(len);
+            }
+            len -= overshoot;
+        }
+    }
+
+    fn request_of_size(size: usize) -> abci::Request {
+        let request = |message| abci::Request {
+            value: Some(abci::request::Value::Echo(abci::RequestEcho { message })),
+        };
+        request(echo_text(size, |m| request(m).encoded_len()))
+    }
+
+    fn response_of_size(size: usize) -> abci::Response {
+        let response = |message| abci::Response {
+            value: Some(abci::response::Value::Echo(abci::ResponseEcho { message })),
+        };
+        response(echo_text(size, |m| response(m).encoded_len()))
+    }
+
+    fn size_error(error: Error) -> MessageSizeError {
+        let Error::Connection(io) = error else {
+            panic!("expected a connection error, got {error:?}");
+        };
+        assert_eq!(io.kind(), std::io::ErrorKind::InvalidData);
+        io.get_ref()
+            .and_then(|e| e.downcast_ref::<MessageSizeError>())
+            .cloned()
+            .expect("MessageSizeError source")
+    }
+
+    #[test]
+    fn decode_accepts_request_of_exactly_the_limit() {
+        let request = request_of_size(LIMIT);
+        let mut src = BytesMut::from(&request.encode_length_delimited_to_vec()[..]);
+
+        let decoded = Coder::new(LIMIT).decode(&mut src).unwrap();
+
+        assert_eq!(decoded, Some(request));
+        assert!(src.is_empty());
+    }
+
+    #[test]
+    fn decode_rejects_request_one_byte_over_the_limit() {
+        let encoded = request_of_size(LIMIT + 1).encode_length_delimited_to_vec();
+        let mut src = BytesMut::from(&encoded[..]);
+
+        let error = Coder::new(LIMIT).decode(&mut src).unwrap_err();
+
+        assert_eq!(
+            size_error(error),
+            MessageSizeError::Request {
+                size: LIMIT as u64 + 1,
+                limit: LIMIT
+            }
+        );
+    }
+
+    #[test]
+    fn decode_rejects_oversize_prefix_before_the_body_arrives() {
+        for (announced, limit) in [
+            (LIMIT as u64 + 1, LIMIT),
+            (u64::MAX, LIMIT),
+            (
+                DEFAULT_MAX_MESSAGE_SIZE as u64 + 1,
+                DEFAULT_MAX_MESSAGE_SIZE,
+            ),
+        ] {
+            let mut src = BytesMut::new();
+            tenderdash_proto::prost::encoding::encode_varint(announced, &mut src);
+
+            let error = Coder::new(limit).decode(&mut src).unwrap_err();
+
+            assert_eq!(
+                size_error(error),
+                MessageSizeError::Request {
+                    size: announced,
+                    limit
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn decode_reassembles_requests_arriving_byte_by_byte() {
+        let requests = [request_of_size(200), request_of_size(LIMIT)];
+        let wire: Vec<u8> = requests
+            .iter()
+            .flat_map(|r| r.encode_length_delimited_to_vec())
+            .collect();
+        let mut coder = Coder::new(LIMIT);
+        let mut src = BytesMut::new();
+        let mut decoded = Vec::new();
+
+        for byte in wire {
+            src.extend_from_slice(&[byte]);
+            if let Some(request) = coder.decode(&mut src).unwrap() {
+                decoded.push(request);
+            }
+        }
+
+        assert_eq!(decoded, requests);
+        assert!(src.is_empty());
+    }
+
+    #[test]
+    fn decode_waits_for_incomplete_prefix_and_rejects_malformed_one() {
+        let mut coder = Coder::new(LIMIT);
+
+        let mut partial = BytesMut::from(&[0xff; 9][..]);
+        assert_eq!(coder.decode(&mut partial).unwrap(), None);
+
+        let mut overlong = BytesMut::from(&[0xff; 10][..]);
+        assert!(matches!(
+            coder.decode(&mut overlong).unwrap_err(),
+            Error::Decode(_)
+        ));
+    }
+
+    #[test]
+    fn decode_accepts_zero_length_frame() {
+        let mut src = BytesMut::from(&[0u8][..]);
+
+        let decoded = Coder::new(LIMIT).decode(&mut src).unwrap();
+
+        assert_eq!(decoded, Some(abci::Request::default()));
+        assert!(src.is_empty());
+    }
+
+    #[test]
+    fn encode_accepts_response_of_exactly_the_limit() {
+        let response = response_of_size(LIMIT);
+        let mut dst = BytesMut::new();
+
+        Coder::new(LIMIT)
+            .encode(response.clone(), &mut dst)
+            .unwrap();
+
+        assert_eq!(&dst[..], &response.encode_length_delimited_to_vec()[..]);
+    }
+
+    #[test]
+    fn encode_rejects_response_one_byte_over_the_limit() {
+        let mut dst = BytesMut::new();
+
+        let error = Coder::new(LIMIT)
+            .encode(response_of_size(LIMIT + 1), &mut dst)
+            .unwrap_err();
+
+        assert_eq!(
+            size_error(error),
+            MessageSizeError::Response {
+                size: LIMIT as u64 + 1,
+                limit: LIMIT
+            }
+        );
+        assert!(dst.is_empty());
+    }
+
+    /// Request and response at the default limit, which covers the largest
+    /// consensus message (`max_bytes + max_witness_bytes` = 99 MiB).
+    #[test]
+    fn default_limit_carries_messages_of_exactly_the_limit() {
+        let mut coder = Coder::new(DEFAULT_MAX_MESSAGE_SIZE);
+
+        let request = request_of_size(DEFAULT_MAX_MESSAGE_SIZE);
+        let mut src = BytesMut::from(&request.encode_length_delimited_to_vec()[..]);
+        assert_eq!(coder.decode(&mut src).unwrap(), Some(request));
+
+        let response = response_of_size(DEFAULT_MAX_MESSAGE_SIZE);
+        let mut dst = BytesMut::new();
+        coder.encode(response.clone(), &mut dst).unwrap();
+        assert_eq!(
+            abci::Response::decode_length_delimited(dst.freeze()).unwrap(),
+            response
+        );
+    }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     /// Test if a bug in the codec receiving 2 requests without a response in
@@ -242,7 +486,10 @@ mod test {
 
         let (mut client, server) = tokio::io::duplex(10240);
 
-        let codec = tokio_util::codec::Framed::new(server, super::Coder {});
+        let codec = tokio_util::codec::Framed::new(
+            server,
+            super::Coder::new(super::DEFAULT_MAX_MESSAGE_SIZE),
+        );
 
         let worker_cancel = cancel.clone();
         let hdl = tokio::spawn(super::Codec::process_worker_queues(

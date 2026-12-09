@@ -24,15 +24,23 @@ pub(super) struct GenericServer<App: RequestDispatcher, L: Listener> {
     listener: Arc<Mutex<L>>,
     cancel: CancellationToken,
     runtime: ServerRuntime,
+    max_message_size: usize,
 }
 
 impl<App: RequestDispatcher, L: Listener> GenericServer<App, L> {
-    fn new(app: App, listener: L, cancel: CancellationToken, runtime: ServerRuntime) -> Self {
+    fn new(
+        app: App,
+        listener: L,
+        cancel: CancellationToken,
+        runtime: ServerRuntime,
+        max_message_size: usize,
+    ) -> Self {
         Self {
             app,
             listener: Arc::new(Mutex::new(listener)),
             cancel,
             runtime,
+            max_message_size,
         }
     }
 }
@@ -44,6 +52,7 @@ impl<App: RequestDispatcher> GenericServer<App, TcpListener> {
         addr: Addr,
         cancel: CancellationToken,
         runtime: ServerRuntime,
+        max_message_size: usize,
     ) -> Result<Self, Error>
     where
         Addr: ToSocketAddrs,
@@ -61,7 +70,7 @@ impl<App: RequestDispatcher> GenericServer<App, TcpListener> {
             local_addr
         );
 
-        let server = Self::new(app, listener, cancel, runtime);
+        let server = Self::new(app, listener, cancel, runtime, max_message_size);
         Ok(server)
     }
 }
@@ -73,6 +82,7 @@ impl<App: RequestDispatcher> GenericServer<App, UnixListener> {
         addr: Addr,
         cancel: CancellationToken,
         runtime: ServerRuntime,
+        max_message_size: usize,
     ) -> Result<Self, Error>
     where
         Addr: AsRef<Path>,
@@ -91,7 +101,7 @@ impl<App: RequestDispatcher> GenericServer<App, UnixListener> {
             local_addr
         );
 
-        let server = Self::new(app, listener, cancel, runtime);
+        let server = Self::new(app, listener, cancel, runtime, max_message_size);
         Ok(server)
     }
 }
@@ -107,7 +117,12 @@ where
         let cancel_token = self.cancel.child_token();
         let listener = Arc::clone(&self.listener);
 
-        let mut codec = Codec::new(listener, cancel_token.clone(), &self.runtime);
+        let mut codec = Codec::new(
+            listener,
+            cancel_token.clone(),
+            &self.runtime,
+            self.max_message_size,
+        );
         while !cancel_token.is_cancelled() {
             let Some(request) = codec.next() else {
                 tracing::error!("client terminated stream");

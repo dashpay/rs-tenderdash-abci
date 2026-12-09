@@ -168,6 +168,10 @@ impl<'a, App: RequestDispatcher + 'a> ServerBuilder<App> {
     /// A request announcing a larger body is rejected as soon as its length
     /// prefix arrives, and a larger response is not sent; either is logged
     /// and closes the connection.
+    ///
+    /// The limit is the only bound on how much one request may make the server
+    /// buffer, so do not use it as an "unlimited" switch (e.g. `usize::MAX`);
+    /// Tenderdash itself rejects larger messages.
     pub fn with_max_message_size(self, max_message_size: usize) -> Self {
         Self {
             max_message_size,

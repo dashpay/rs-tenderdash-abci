@@ -28,12 +28,17 @@ use crate::{CancellationToken, Error, proto};
 /// Length of the longest valid varint (a `u64` takes up to 10 bytes).
 const MAX_VARINT_LENGTH: usize = 10;
 
+/// Most buffer space reserved ahead of received bytes, so memory tracks what
+/// the peer actually sends rather than the length it announces.
+const MAX_EAGER_RESERVE: usize = 4 * 1024 * 1024;
+
 /// Default limit, in bytes, of one ABCI message body (excluding its varint
 /// length prefix) in either direction.
 ///
 /// Matches `maxMsgSize` of Tenderdash's socket transport
-/// (`abci/types/messages.go`), so it fits the largest consensus message,
-/// `max_bytes + max_witness_bytes`, bounded at 99 MiB, plus its envelope.
+/// (`abci/types/messages.go`). It also fits the largest consensus message of
+/// the draft segregated witness spec (dashpay/tenderdash#1673),
+/// `max_bytes + max_witness_bytes` <= 99 MiB, plus its envelope.
 pub const DEFAULT_MAX_MESSAGE_SIZE: usize = 104_857_600;
 
 /// An ABCI message exceeds the configured size limit; carried as the source
@@ -156,7 +161,7 @@ impl Codec {
                         }
                     },
                     Some(Err(error)) => {
-                        tracing::error!(?error, "unable to parse request");
+                        tracing::error!(reason = %error_chain(&error), ?error, "unable to read request from tenderdash");
                         cancel.cancel();
                     },
                     None => {
@@ -167,7 +172,7 @@ impl Codec {
                 response = response_rx.recv() => match response{
                     Some(msg) => {
                         if let Err(error) =   codec.send(msg).await {
-                            tracing::error!(?error, "unable to send response to tenderdash");
+                            tracing::error!(reason = %error_chain(&error), ?error, "unable to send response to tenderdash");
                             cancel.cancel();
                         }
                     },
@@ -229,8 +234,7 @@ impl Decoder for Coder {
         let delim_len = src.len() - body.len();
 
         if body.len() < encoded_len {
-            // Bounded by the limit checked above.
-            src.reserve(encoded_len - body.len());
+            src.reserve((encoded_len - body.len()).min(MAX_EAGER_RESERVE));
             return Ok(None);
         }
 
@@ -238,6 +242,17 @@ impl Decoder for Coder {
         let message = src.split_to(encoded_len).freeze();
         Ok(Some(proto::abci::Request::decode(message)?))
     }
+}
+
+/// `error` followed by its sources, separated by `: `.
+fn error_chain(error: &Error) -> String {
+    let mut chain = error.to_string();
+    let mut source = std::error::Error::source(error);
+    while let Some(cause) = source {
+        chain = format!("{chain}: {cause}");
+        source = cause.source();
+    }
+    chain
 }
 
 /// Whether `buf` is the start of a varint whose terminating byte has not
@@ -279,7 +294,9 @@ mod test {
         sync::CancellationToken,
     };
 
-    use super::{Coder, DEFAULT_MAX_MESSAGE_SIZE, MessageSizeError};
+    use super::{
+        Coder, DEFAULT_MAX_MESSAGE_SIZE, MAX_EAGER_RESERVE, MessageSizeError, error_chain,
+    };
     use crate::Error;
 
     const LIMIT: usize = 1024;
@@ -376,6 +393,31 @@ mod test {
     }
 
     #[test]
+    fn decode_buffers_ahead_at_most_max_eager_reserve() {
+        let mut src = BytesMut::new();
+        tenderdash_proto::prost::encoding::encode_varint(1 << 62, &mut src);
+
+        let decoded = Coder::new(usize::MAX).decode(&mut src).unwrap();
+
+        assert_eq!(decoded, None);
+        assert!(src.capacity() <= 2 * MAX_EAGER_RESERVE);
+    }
+
+    #[test]
+    fn error_chain_shows_the_size_limit() {
+        let error = Error::from(MessageSizeError::Request {
+            size: 17,
+            limit: 16,
+        });
+
+        assert_eq!(
+            error_chain(&error),
+            "connection error: incoming ABCI request of 17 bytes exceeds the 16-byte message size \
+             limit"
+        );
+    }
+
+    #[test]
     fn decode_reassembles_requests_arriving_byte_by_byte() {
         let requests = [request_of_size(200), request_of_size(LIMIT)];
         let wire: Vec<u8> = requests
@@ -451,8 +493,7 @@ mod test {
         assert!(dst.is_empty());
     }
 
-    /// Request and response at the default limit, which covers the largest
-    /// consensus message (`max_bytes + max_witness_bytes` = 99 MiB).
+    /// Request and response at the default limit, Tenderdash's `maxMsgSize`.
     #[test]
     fn default_limit_carries_messages_of_exactly_the_limit() {
         let mut coder = Coder::new(DEFAULT_MAX_MESSAGE_SIZE);

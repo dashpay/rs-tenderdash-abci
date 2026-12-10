@@ -152,7 +152,7 @@ pub trait RequestDispatcher {
 impl<A: Application> RequestDispatcher for A {
     fn handle(&self, request: abci::Request) -> Option<abci::Response> {
         #[cfg(feature = "tracing-span")]
-        let _span = super::tracing_span::span(request.clone().value?);
+        let _span = super::tracing_span::span_for(request.value.as_ref()?);
         tracing::trace!(?request, "received ABCI request");
 
         let response: response::Value = match request.value? {
@@ -183,13 +183,40 @@ impl<A: Application> RequestDispatcher for A {
         if let response::Value::Exception(_) = response {
             tracing::error!(?response, "sending ABCI exception");
         } else {
-            let response_log = serialize_response_for_logging(&response);
-            tracing::trace!(?response_log, "sending ABCI response");
+            // The macro builds the text only when trace logging is enabled.
+            tracing::trace!(
+                response_log = ?serialize_response_for_logging(&response),
+                "sending ABCI response"
+            );
         };
 
         Some(abci::Response {
             value: Some(response),
         })
+    }
+}
+
+/// Name of the ABCI method that `request` calls.
+#[cfg(any(feature = "server", feature = "tracing-span"))]
+pub(crate) fn method_name(request: &request::Value) -> &'static str {
+    use request::Value;
+
+    match request {
+        Value::ApplySnapshotChunk(_) => "ApplySnapshotChunk",
+        Value::CheckTx(_) => "CheckTx",
+        Value::Echo(_) => "Echo",
+        Value::ExtendVote(_) => "ExtendVote",
+        Value::FinalizeBlock(_) => "FinalizeBlock",
+        Value::Flush(_) => "Flush",
+        Value::Info(_) => "Info",
+        Value::InitChain(_) => "InitChain",
+        Value::ListSnapshots(_) => "ListSnapshots",
+        Value::LoadSnapshotChunk(_) => "LoadSnapshotChunk",
+        Value::OfferSnapshot(_) => "OfferSnapshot",
+        Value::PrepareProposal(_) => "PrepareProposal",
+        Value::ProcessProposal(_) => "ProcessProposal",
+        Value::Query(_) => "Query",
+        Value::VerifyVoteExtension(_) => "VerifyVoteExtension",
     }
 }
 

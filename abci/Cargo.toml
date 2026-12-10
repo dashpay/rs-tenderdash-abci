@@ -57,7 +57,7 @@ required-features = ["server"]
 [dependencies]
 uuid = { version = "1.8.0", features = ["v4", "fast-rng"], optional = true }
 tenderdash-proto = { path = "../proto", default-features = false }
-bytes = { version = "1.6.0" }
+bytes = { version = "1.11.1" }
 tracing = { version = "0.1.40", default-features = false }
 tracing-subscriber = { version = "0.3.22", optional = true, default-features = false, features = [
     "ansi",

@@ -14,7 +14,11 @@ use tokio_util::net::Listener;
 use tracing::info;
 
 use super::{Server, ServerRuntime, codec::Codec};
-use crate::{CancellationToken, Error, RequestDispatcher};
+use crate::{
+    CancellationToken, Error, RequestDispatcher,
+    application::method_name,
+    proto::abci::{Request, request::Value},
+};
 
 /// A TCP-based server for serving a specific ABCI application.
 ///
@@ -24,15 +28,23 @@ pub(super) struct GenericServer<App: RequestDispatcher, L: Listener> {
     listener: Arc<Mutex<L>>,
     cancel: CancellationToken,
     runtime: ServerRuntime,
+    max_message_size: usize,
 }
 
 impl<App: RequestDispatcher, L: Listener> GenericServer<App, L> {
-    fn new(app: App, listener: L, cancel: CancellationToken, runtime: ServerRuntime) -> Self {
+    fn new(
+        app: App,
+        listener: L,
+        cancel: CancellationToken,
+        runtime: ServerRuntime,
+        max_message_size: usize,
+    ) -> Self {
         Self {
             app,
             listener: Arc::new(Mutex::new(listener)),
             cancel,
             runtime,
+            max_message_size,
         }
     }
 }
@@ -44,6 +56,7 @@ impl<App: RequestDispatcher> GenericServer<App, TcpListener> {
         addr: Addr,
         cancel: CancellationToken,
         runtime: ServerRuntime,
+        max_message_size: usize,
     ) -> Result<Self, Error>
     where
         Addr: ToSocketAddrs,
@@ -61,7 +74,7 @@ impl<App: RequestDispatcher> GenericServer<App, TcpListener> {
             local_addr
         );
 
-        let server = Self::new(app, listener, cancel, runtime);
+        let server = Self::new(app, listener, cancel, runtime, max_message_size);
         Ok(server)
     }
 }
@@ -73,6 +86,7 @@ impl<App: RequestDispatcher> GenericServer<App, UnixListener> {
         addr: Addr,
         cancel: CancellationToken,
         runtime: ServerRuntime,
+        max_message_size: usize,
     ) -> Result<Self, Error>
     where
         Addr: AsRef<Path>,
@@ -91,7 +105,7 @@ impl<App: RequestDispatcher> GenericServer<App, UnixListener> {
             local_addr
         );
 
-        let server = Self::new(app, listener, cancel, runtime);
+        let server = Self::new(app, listener, cancel, runtime, max_message_size);
         Ok(server)
     }
 }
@@ -107,28 +121,67 @@ where
         let cancel_token = self.cancel.child_token();
         let listener = Arc::clone(&self.listener);
 
-        let mut codec = Codec::new(listener, cancel_token.clone(), &self.runtime);
+        let mut codec = Codec::new(
+            listener,
+            cancel_token.clone(),
+            &self.runtime,
+            self.max_message_size,
+        );
         while !cancel_token.is_cancelled() {
             let Some(request) = codec.next() else {
                 tracing::error!("client terminated stream");
                 return Ok(());
             };
 
-            let Some(response) = self.app.handle(request.clone()) else {
+            let summary = RequestSummary::from(&request);
+            let Some(response) = self.app.handle(request) else {
                 // `RequestDispatcher` decided to stop receiving new requests:
                 info!("ABCI Application is shutting down");
                 return Ok(());
             };
 
-            if let Some(crate::proto::abci::response::Value::Exception(ex)) = response.value.clone()
-            {
-                tracing::error!(error = ex.error, ?request, "error processing request")
+            if let Some(crate::proto::abci::response::Value::Exception(ex)) = &response.value {
+                tracing::error!(
+                    error = ex.error,
+                    request = summary.method,
+                    height = summary.height,
+                    round = summary.round,
+                    "error processing request"
+                )
             };
 
             codec.send(response)?;
         }
 
         Err(Error::Cancelled())
+    }
+}
+
+/// Identifies a request in logs without its payload.
+struct RequestSummary {
+    method: Option<&'static str>,
+    height: Option<i64>,
+    round: Option<i32>,
+}
+
+impl From<&Request> for RequestSummary {
+    fn from(request: &Request) -> Self {
+        let (height, round) = match &request.value {
+            Some(Value::PrepareProposal(r)) => (Some(r.height), Some(r.round)),
+            Some(Value::ProcessProposal(r)) => (Some(r.height), Some(r.round)),
+            Some(Value::ExtendVote(r)) => (Some(r.height), Some(r.round)),
+            Some(Value::VerifyVoteExtension(r)) => (Some(r.height), Some(r.round)),
+            Some(Value::FinalizeBlock(r)) => (Some(r.height), Some(r.round)),
+            Some(Value::Query(r)) => (Some(r.height), None),
+            Some(Value::LoadSnapshotChunk(r)) => (i64::try_from(r.height).ok(), None),
+            _ => (None, None),
+        };
+
+        Self {
+            method: request.value.as_ref().map(method_name),
+            height,
+            round,
+        }
     }
 }
 

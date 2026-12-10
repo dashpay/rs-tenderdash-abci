@@ -21,7 +21,9 @@ use std::io;
 pub use application::{Application, RequestDispatcher, check_version};
 #[allow(deprecated)]
 #[cfg(feature = "server")]
-pub use server::{CancellationToken, Server, ServerBuilder, ServerRuntime, start_server};
+pub use server::{
+    CancellationToken, DEFAULT_MAX_MESSAGE_SIZE, Server, ServerBuilder, ServerRuntime, start_server,
+};
 pub use tenderdash_proto as proto;
 use tenderdash_proto::prost::{DecodeError, EncodeError};
 

@@ -48,9 +48,12 @@ pub fn span<T>(request: T) -> tracing::span::EnteredSpan
 where
     T: Into<Value>,
 {
-    let value = request.into();
+    span_for(&request.into())
+}
 
-    let endpoint = abci_method_name(&value);
+/// Creates the [`span`] of a borrowed request.
+pub(crate) fn span_for(value: &Value) -> tracing::span::EnteredSpan {
+    let endpoint = crate::application::method_name(value);
     let request_id = uuid::Uuid::new_v4().to_string();
 
     let span = match value {
@@ -73,25 +76,4 @@ where
     };
 
     span.entered()
-}
-
-fn abci_method_name(request: &Value) -> String {
-    match request {
-        Value::ApplySnapshotChunk(_) => "ApplySnapshotChunk",
-        Value::CheckTx(_) => "CheckTx",
-        Value::Echo(_) => "Echo",
-        Value::ExtendVote(_) => "ExtendVote",
-        Value::FinalizeBlock(_) => "FinalizeBlock",
-        Value::Flush(_) => "Flush",
-        Value::Info(_) => "Info",
-        Value::InitChain(_) => "InitChain",
-        Value::ListSnapshots(_) => "ListSnapshots",
-        Value::LoadSnapshotChunk(_) => "LoadSnapshotChunk",
-        Value::OfferSnapshot(_) => "OfferSnapshot",
-        Value::PrepareProposal(_) => "PrepareProposal",
-        Value::ProcessProposal(_) => "ProcessProposal",
-        Value::Query(_) => "Query",
-        Value::VerifyVoteExtension(_) => "VerifyVoteExtension",
-    }
-    .to_string()
 }

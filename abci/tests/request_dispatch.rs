@@ -145,6 +145,47 @@ fn server_dispatches_request_without_copying_payload() {
     );
 }
 
+/// Answers the first request with a response built in advance.
+struct PreparedResponder(Mutex<Option<abci::Response>>);
+
+impl RequestDispatcher for PreparedResponder {
+    fn handle(&self, _request: abci::Request) -> Option<abci::Response> {
+        self.0.lock().expect("response lock").take()
+    }
+}
+
+/// The server inspects the response and sends it without copying it.
+#[test]
+fn server_sends_response_without_copying_payload() {
+    let response = abci::Response {
+        value: Some(response::Value::PrepareProposal(
+            abci::ResponsePrepareProposal {
+                tx_records: vec![abci::TxRecord {
+                    tx: vec![0xab; PAYLOAD_SIZE],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+        )),
+    };
+    let app = PreparedResponder(Mutex::new(Some(response)));
+    let request = prepare_proposal(1, 0, Vec::new());
+    let mut allocated = 0;
+
+    let received = serve("no-response-copy", app, request, |server| {
+        allocated = allocated_by(|| server.next_client()).1;
+    });
+
+    assert!(matches!(
+        received.value,
+        Some(response::Value::PrepareProposal(r)) if r.tx_records[0].tx.len() == PAYLOAD_SIZE
+    ));
+    assert!(
+        allocated < PAYLOAD_SIZE / 2,
+        "dispatching thread allocated {allocated} bytes for a {PAYLOAD_SIZE}-byte payload"
+    );
+}
+
 struct DefaultApp;
 
 impl Application for DefaultApp {}

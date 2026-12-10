@@ -140,8 +140,7 @@ where
                 return Ok(());
             };
 
-            if let Some(crate::proto::abci::response::Value::Exception(ex)) = response.value.clone()
-            {
+            if let Some(crate::proto::abci::response::Value::Exception(ex)) = &response.value {
                 tracing::error!(
                     error = ex.error,
                     request = summary.method,

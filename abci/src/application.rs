@@ -183,8 +183,11 @@ impl<A: Application> RequestDispatcher for A {
         if let response::Value::Exception(_) = response {
             tracing::error!(?response, "sending ABCI exception");
         } else {
-            let response_log = serialize_response_for_logging(&response);
-            tracing::trace!(?response_log, "sending ABCI response");
+            // The macro builds the text only when trace logging is enabled.
+            tracing::trace!(
+                response_log = ?serialize_response_for_logging(&response),
+                "sending ABCI response"
+            );
         };
 
         Some(abci::Response {

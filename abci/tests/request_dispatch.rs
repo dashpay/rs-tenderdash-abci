@@ -208,6 +208,72 @@ fn application_dispatches_request_without_copying_payload() {
     );
 }
 
+/// Returns a response built in advance from `prepare_proposal`.
+struct PreparedApp(Mutex<Option<abci::ResponsePrepareProposal>>);
+
+impl Application for PreparedApp {
+    fn prepare_proposal(
+        &self,
+        _request: abci::RequestPrepareProposal,
+    ) -> Result<abci::ResponsePrepareProposal, abci::ResponseException> {
+        Ok(self
+            .0
+            .lock()
+            .expect("response lock")
+            .take()
+            .unwrap_or_default())
+    }
+}
+
+/// With trace logging off, the `Application` dispatcher does not build the
+/// response log text.
+#[test]
+fn application_skips_response_log_text_without_trace_logging() {
+    let app = PreparedApp(Mutex::new(Some(abci::ResponsePrepareProposal {
+        tx_records: vec![abci::TxRecord {
+            tx: vec![0xab; PAYLOAD_SIZE],
+            ..Default::default()
+        }],
+        ..Default::default()
+    })));
+    let request = prepare_proposal(1, 0, Vec::new());
+
+    let (response, allocated) = allocated_by(|| app.handle(request));
+
+    assert!(matches!(
+        response.and_then(|r| r.value),
+        Some(response::Value::PrepareProposal(_))
+    ));
+    assert!(
+        allocated < PAYLOAD_SIZE / 2,
+        "dispatching thread allocated {allocated} bytes for a {PAYLOAD_SIZE}-byte response"
+    );
+}
+
+/// With trace logging on, the response is still logged.
+#[test]
+fn application_logs_response_at_trace_level() {
+    let logs = LogBuffer::default();
+    let writer = logs.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_max_level(tracing::Level::TRACE)
+        .with_writer(move || writer.clone())
+        .finish();
+
+    tracing::subscriber::with_default(subscriber, || {
+        DefaultApp.handle(prepare_proposal(1, 0, Vec::new()))
+    });
+
+    let logs = String::from_utf8(logs.0.lock().expect("log buffer lock").clone())
+        .expect("UTF-8 log output");
+    assert!(
+        logs.lines()
+            .any(|line| line.contains("sending ABCI response") && line.contains("response_log=")),
+        "no response log in:\n{logs}"
+    );
+}
+
 /// Answers every request with an exception.
 struct FailingApp;
 

@@ -114,7 +114,10 @@ impl TenderdashDocker {
 
     async fn connect() -> Result<Docker, anyhow::Error> {
         debug!("Connecting to Docker server");
-        let docker = Docker::connect_with_socket("/var/run/docker.sock", 120, API_DEFAULT_VERSION)?;
+        // The daemon may be older than the client's default API version.
+        let docker = Docker::connect_with_socket("/var/run/docker.sock", 120, API_DEFAULT_VERSION)?
+            .negotiate_version()
+            .await?;
 
         let info = docker.info().await?;
         debug!(

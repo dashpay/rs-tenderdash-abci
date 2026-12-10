@@ -238,7 +238,12 @@ fn application_skips_response_log_text_without_trace_logging() {
     })));
     let request = prepare_proposal(1, 0, Vec::new());
 
-    let (response, allocated) = allocated_by(|| app.handle(request));
+    // `tracing` caches callsite interest process-wide, so the TRACE subscriber
+    // of another test would enable the log here without an explicit local one.
+    let (response, allocated) =
+        tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), || {
+            allocated_by(|| app.handle(request))
+        });
 
     assert!(matches!(
         response.and_then(|r| r.value),

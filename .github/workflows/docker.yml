@@ -18,7 +18,7 @@ jobs:
     strategy:
       matrix:
         os: [alpine, debian]
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
 

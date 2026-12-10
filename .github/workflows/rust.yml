@@ -13,7 +13,7 @@ on:
       - "v*.*.*"
 jobs:
   cleanup-runs:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: rokroskar/workflow-run-cleanup-action@master
         env:
@@ -21,7 +21,7 @@ jobs:
     if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/master'"
 
   fmt:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/deps
@@ -30,7 +30,7 @@ jobs:
         run: cargo fmt --all -- --check
 
   docs:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/deps

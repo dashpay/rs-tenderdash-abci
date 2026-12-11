@@ -184,6 +184,11 @@ pub fn test_consensus_params_serde() {
     }
     "#;
 
+    // Legacy `"app_version": "1"` in `version` is ignored on JSON decode, and a
+    // genesis without witness limits decodes them as zero.
     let new_params: ConsensusParams = serde_json::from_str(json).unwrap();
-    assert_eq!(new_params.version.unwrap().consensus_version, 1)
+    let block = new_params.block.as_ref().expect("block params present");
+    assert_eq!(block.max_witness_bytes, 0);
+    assert_eq!(block.witness_retention, 0);
+    assert_eq!(new_params.version.unwrap().consensus_version, 1);
 }

@@ -211,6 +211,21 @@ fn hashed_params_v2_liveness_pair_defaults() {
         hash_with_pair(0, 1_000_000_000),
         hash_with_pair(200_000_000, 1_000_000_000)
     );
+    // The derived heartbeat is capped at 1s, the derived silence is at least 5s.
+    assert_eq!(
+        hash_with_pair(0, 10_000_000_000),
+        hash_with_pair(1_000_000_000, 10_000_000_000)
+    );
+    assert_eq!(
+        hash_with_pair(500_000_000, 0),
+        hash_with_pair(500_000_000, 5_000_000_000)
+    );
+    // A negative heartbeat wraps in the multiplication, as Tenderdash's Go code does.
+    let wrapping_hb = i64::MIN / 5 - 1;
+    assert_eq!(
+        hash_with_pair(wrapping_hb, 0),
+        hash_with_pair(wrapping_hb, i64::MAX - 1)
+    );
     // Heartbeat above i64::MAX / 5 saturates silence to i64::MAX.
     let huge_hb = i64::MAX / 5 + 1;
     assert_eq!(
@@ -274,7 +289,11 @@ fn hashed_params_v2_accepts_incomplete_params_without_completeness_check() {
         ..Default::default()
     };
 
+    // consensus_version = 3 plus the derived default liveness pair (1s, 5s); matches Tenderdash.
     let encoded = hashed_params_v2_encode(&params).unwrap();
-    assert!(!encoded.is_empty());
-    let _hash = hashed_params_v2_hash(&params).unwrap();
+    assert_eq!(
+        encoded,
+        hex::decode("080380018094ebdc03880180e497d012").unwrap()
+    );
+    assert!(hashed_params_v2_hash(&params).is_ok());
 }

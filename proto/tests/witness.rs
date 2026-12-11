@@ -396,3 +396,60 @@ mod serde_tests {
         assert!(canonical.witness_part_set_header.is_none());
     }
 }
+
+#[test]
+fn witness_fields_use_the_schema_tags() {
+    // Each wire is a single new field encoded by hand: key = (tag << 3) | wire type.
+    let psh = PartSetHeader {
+        total: 1,
+        hash: Vec::new(),
+    };
+
+    // RequestCheckTx.witness = 3
+    let check_tx = RequestCheckTx::decode([0x1a, 0x01, 0x09].as_slice()).unwrap();
+    assert_eq!(check_tx.witness, vec![9]);
+
+    // RequestPrepareProposal.witnesses = 14, max_witness_bytes = 15
+    let prepare =
+        RequestPrepareProposal::decode([0x72, 0x01, 0x07, 0x78, 0x05].as_slice()).unwrap();
+    assert_eq!(prepare.witnesses, vec![vec![7]]);
+    assert_eq!(prepare.max_witness_bytes, 5);
+
+    // RequestProcessProposal.witnesses = 15, witnesses_omitted = 16, witness_part_set_header = 17
+    let process = RequestProcessProposal::decode(
+        [
+            0x7a, 0x01, 0x07, 0x80, 0x01, 0x01, 0x8a, 0x01, 0x02, 0x08, 0x01,
+        ]
+        .as_slice(),
+    )
+    .unwrap();
+    assert_eq!(process.witnesses, vec![vec![7]]);
+    assert!(process.witnesses_omitted);
+    assert_eq!(process.witness_part_set_header, Some(psh.clone()));
+
+    // TxRecord.witness = 3
+    let record = TxRecord::decode([0x1a, 0x01, 0x09].as_slice()).unwrap();
+    assert_eq!(record.witness, vec![9]);
+
+    // Block.witness_part_set_header = 6
+    let block = Block::decode([0x32, 0x02, 0x08, 0x01].as_slice()).unwrap();
+    assert_eq!(block.witness_part_set_header, Some(psh.clone()));
+
+    // Proposal.witness_part_set_header = 10
+    let proposal = Proposal::decode([0x52, 0x02, 0x08, 0x01].as_slice()).unwrap();
+    assert_eq!(proposal.witness_part_set_header, Some(psh));
+
+    // CanonicalProposal.witness_part_set_header = 8
+    let canonical = CanonicalProposal::decode([0x42, 0x02, 0x08, 0x01].as_slice()).unwrap();
+    assert_eq!(
+        canonical.witness_part_set_header,
+        Some(CanonicalPartSetHeader {
+            total: 1,
+            hash: Vec::new()
+        })
+    );
+
+    // WitnessData.witnesses = 1
+    let data = WitnessData::decode([0x0a, 0x01, 0x07].as_slice()).unwrap();
+    assert_eq!(data.witnesses, vec![vec![7]]);
+}

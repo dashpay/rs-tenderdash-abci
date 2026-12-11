@@ -91,6 +91,9 @@ const ALIAS_VALIDATOR_POWER_QUOTED: &str = r#"#[cfg_attr(feature = "serde", serd
 const ALIAS_TOTAL_VOTING_POWER_QUOTED: &str = r#"#[cfg_attr(feature = "serde", serde(alias = "TotalVotingPower", with = "crate::serializers::from_str"))]"#;
 const ALIAS_TIMESTAMP: &str = r#"#[cfg_attr(feature = "serde", serde(alias = "Timestamp"))]"#;
 const ALIAS_PARTS: &str = r#"#[cfg_attr(feature = "serde", serde(alias = "parts"))]"#;
+const ALIAS_THRESHOLD: &str =
+    r#"#[cfg_attr(feature = "serde", serde(alias = "threshold", default))]"#;
+const ALIAS_CONSENSUS_QUOTED_WITH_DEFAULT: &str = r#"#[cfg_attr(feature = "serde", serde(alias = "consensus", with = "crate::serializers::from_str", default))]"#;
 const DERIVE_FROM: &str = r#"#[derive(derive_more::From)]"#;
 const DERIVE_FROM_STR: &str = r#"#[derive(derive_more::FromStr)]"#;
 /// Custom type attributes applied on top of protobuf structs
@@ -217,8 +220,14 @@ pub static CUSTOM_FIELD_ATTRIBUTES: &[(&str, &str)] = &[
         QUOTED_WITH_DEFAULT,
     ),
     (".tendermint.types.BlockParams.max_gas", QUOTED_WITH_DEFAULT),
-    (".tendermint.types.BlockParams.max_witness_bytes", DEFAULT),
-    (".tendermint.types.BlockParams.witness_retention", DEFAULT),
+    (
+        ".tendermint.types.BlockParams.max_witness_bytes",
+        QUOTED_WITH_DEFAULT,
+    ),
+    (
+        ".tendermint.types.BlockParams.witness_retention",
+        QUOTED_WITH_DEFAULT,
+    ),
     (
         ".tendermint.types.EvidenceParams.max_age_num_blocks",
         QUOTED_WITH_DEFAULT,
@@ -227,8 +236,14 @@ pub static CUSTOM_FIELD_ATTRIBUTES: &[(&str, &str)] = &[
         ".tendermint.types.EvidenceParams.max_bytes",
         QUOTED_WITH_DEFAULT,
     ),
+    (".tendermint.types.ValidatorParams.pub_key_types", DEFAULT),
+    (
+        ".tendermint.types.ValidatorParams.voting_power_threshold",
+        ALIAS_THRESHOLD,
+    ),
     (
         ".tendermint.types.VersionParams.consensus_version",
-        QUOTED_WITH_DEFAULT,
+        ALIAS_CONSENSUS_QUOTED_WITH_DEFAULT,
     ),
+    (".tendermint.types.ABCIParams.recheck_tx", DEFAULT),
 ];

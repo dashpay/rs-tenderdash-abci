@@ -67,13 +67,33 @@ pub struct Duration {
     pub nanos: i32,
 }
 #[cfg(feature = "serde")]
+const MAX_DURATION_SECONDS: i64 = 315_576_000_000;
+#[cfg(feature = "serde")]
+const NANOS_PER_SECOND: i128 = 1_000_000_000;
+
+#[cfg(feature = "serde")]
 impl serde::Serialize for Duration {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: serde::ser::Serializer,
     {
-        let total_nanos = self.seconds * 1_000_000_000 + self.nanos as i64;
-        serializer.serialize_i64(total_nanos)
+        if !(-MAX_DURATION_SECONDS..=MAX_DURATION_SECONDS).contains(&self.seconds) {
+            return Err(serde::ser::Error::custom(
+                "duration seconds out of google.protobuf.Duration range",
+            ));
+        }
+        if !(-999_999_999..=999_999_999).contains(&self.nanos) {
+            return Err(serde::ser::Error::custom(
+                "duration nanos out of google.protobuf.Duration range",
+            ));
+        }
+        if self.seconds != 0 && self.nanos != 0 && (self.seconds > 0) != (self.nanos > 0) {
+            return Err(serde::ser::Error::custom(
+                "duration seconds and nanos must have the same sign",
+            ));
+        }
+        let total_nanos = i128::from(self.seconds) * NANOS_PER_SECOND + i128::from(self.nanos);
+        serializer.collect_str(&total_nanos)
     }
 }
 #[cfg(feature = "serde")]
@@ -83,15 +103,19 @@ impl<'de> serde::de::Visitor<'de> for DurationVisitor {
     type Value = Duration;
 
     fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
-        formatter.write_str("a nanosecond representation of a duration")
+        formatter.write_str("a nanosecond string representation of a duration")
     }
 
     fn visit_i128<E>(self, value: i128) -> Result<Duration, E>
     where
         E: serde::de::Error,
     {
-        let seconds = (value / 1_000_000_000) as i64;
-        let nanos = (value % 1_000_000_000) as i32;
+        let seconds = i64::try_from(value / NANOS_PER_SECOND)
+            .map_err(|_| E::custom("duration out of google.protobuf.Duration range"))?;
+        if !(-MAX_DURATION_SECONDS..=MAX_DURATION_SECONDS).contains(&seconds) {
+            return Err(E::custom("duration out of google.protobuf.Duration range"));
+        }
+        let nanos = (value % NANOS_PER_SECOND) as i32;
         Ok(Duration { seconds, nanos })
     }
 

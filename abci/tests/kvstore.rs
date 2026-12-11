@@ -246,12 +246,14 @@ impl Application for KVStoreABCI<'_> {
                 Some(proto::abci::TxRecord {
                     tx: bincode::encode_to_vec(tx, bincode::config::standard()).ok()?,
                     action: proto::abci::tx_record::TxAction::Unmodified.into(),
+                    ..Default::default()
                 })
             })
             .chain(node_proposed_transactions.map(|tx| {
                 Some(proto::abci::TxRecord {
                     tx: bincode::encode_to_vec(tx, bincode::config::standard()).ok()?,
                     action: proto::abci::tx_record::TxAction::Added.into(),
+                    ..Default::default()
                 })
             }))
             .collect();

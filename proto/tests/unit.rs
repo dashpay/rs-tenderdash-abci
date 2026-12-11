@@ -184,6 +184,7 @@ pub fn test_consensus_params_serde() {
     }
     "#;
 
+    // Legacy `"app_version": "1"` in `version` is ignored on JSON decode.
     let new_params: ConsensusParams = serde_json::from_str(json).unwrap();
-    assert_eq!(new_params.version.unwrap().consensus_version, 1)
+    assert_eq!(new_params.version.unwrap().consensus_version, 1);
 }

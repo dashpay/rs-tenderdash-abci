@@ -12,7 +12,7 @@ version.workspace = true
 [lib]
 
 [dependencies]
-walkdir = { version = "2.5.0" }
+walkdir = { version = "3.0.0" }
 prost-build = { version = "0.14" }
 tempfile = { version = "3.12" }
 regex = { "version" = "1.10" }

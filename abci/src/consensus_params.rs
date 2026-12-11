@@ -1,4 +1,4 @@
-//! Canonical `HashedParamsV2` encoding and SHA-256 commitment for consensus version 3+ parameters.
+//! Canonical `HashedParamsV2` encoding and SHA-256 commitment for consensus version 3 parameters.
 
 use tenderdash_proto::{
     google::protobuf::Duration,
@@ -165,9 +165,14 @@ fn effective_liveness_pair(heartbeat_ns: i64, silence_ns: i64) -> (i64, i64) {
             DEFAULT_PROPOSER_HEARTBEAT_NS.min(silence / PROPOSER_SILENCE_HEARTBEATS),
             silence,
         ),
+        // Saturates above `i64::MAX / 5` and wraps below, like Tenderdash's `TimeoutParamsOrDefaults`.
         (heartbeat, 0) => (
             heartbeat,
-            DEFAULT_PROPOSER_SILENCE_NS.max(heartbeat.saturating_mul(PROPOSER_SILENCE_HEARTBEATS)),
+            if heartbeat > i64::MAX / PROPOSER_SILENCE_HEARTBEATS {
+                i64::MAX
+            } else {
+                DEFAULT_PROPOSER_SILENCE_NS.max(heartbeat.wrapping_mul(PROPOSER_SILENCE_HEARTBEATS))
+            },
         ),
         pair => pair,
     }

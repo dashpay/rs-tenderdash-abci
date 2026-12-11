@@ -138,6 +138,18 @@ pub static CUSTOM_FIELD_ATTRIBUTES: &[(&str, &str)] = &[
         ".tendermint.abci.ResponseException.error",
         DERIVE_FROM_FORWARD,
     ),
+    (".tendermint.abci.RequestCheckTx.witness", DEFAULT),
+    (".tendermint.abci.RequestPrepareProposal.witnesses", DEFAULT),
+    (
+        ".tendermint.abci.RequestPrepareProposal.max_witness_bytes",
+        DEFAULT,
+    ),
+    (".tendermint.abci.RequestProcessProposal.witnesses", DEFAULT),
+    (
+        ".tendermint.abci.RequestProcessProposal.witnesses_omitted",
+        DEFAULT,
+    ),
+    (".tendermint.abci.TxRecord.witness", DEFAULT),
     (".tendermint.types.BlockID.hash", HEXSTRING),
     (".tendermint.types.BlockID.part_set_header", ALIAS_PARTS),
     (

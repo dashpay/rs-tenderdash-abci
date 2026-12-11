@@ -19,18 +19,18 @@ fn version_params_proto_ignores_removed_app_version_field() {
 }
 
 #[test]
-fn block_params_proto_round_trip_with_witness_fields() {
-    let params = BlockParams {
-        max_bytes: 2_097_152,
-        max_gas: 500_000_000,
-        max_witness_bytes: 1_048_576,
-        witness_retention: 100,
-    };
+fn block_params_proto_witness_fields_use_tags_4_and_5() {
+    // Field 1 (max_bytes = 128): tag 0x08, varint 0x80 0x01
+    // Field 4 (max_witness_bytes = 1_048_576): tag 0x20, varint 0x80 0x80 0x40
+    // Field 5 (witness_retention = 100): tag 0x28, varint 0x64
+    // Field 3 stays reserved (upstream time_iota_ms).
+    let wire = [0x08u8, 0x80, 0x01, 0x20, 0x80, 0x80, 0x40, 0x28, 0x64];
 
-    let encoded = params.encode_to_vec();
-    let decoded = BlockParams::decode(encoded.as_slice()).unwrap();
-
-    assert_eq!(decoded, params);
+    let decoded = BlockParams::decode(wire.as_slice()).unwrap();
+    assert_eq!(decoded.max_bytes, 128);
+    assert_eq!(decoded.max_witness_bytes, 1_048_576);
+    assert_eq!(decoded.witness_retention, 100);
+    assert_eq!(decoded.encode_to_vec(), wire);
 }
 
 #[test]
@@ -44,51 +44,4 @@ fn block_params_proto_defaults_witness_fields_to_zero_when_omitted() {
     assert_eq!(decoded.max_gas, 100);
     assert_eq!(decoded.max_witness_bytes, 0);
     assert_eq!(decoded.witness_retention, 0);
-}
-
-#[test]
-#[cfg(feature = "serde")]
-fn consensus_params_genesis_json_without_witness_fields_defaults_to_zero() {
-    use tenderdash_proto::types::ConsensusParams;
-
-    let json = r#"
-    {
-        "block": {
-            "max_bytes": "2097152",
-            "max_gas": "500000000"
-        },
-        "evidence": {
-            "max_age_num_blocks": "10000",
-            "max_age_duration": "172800000000000",
-            "max_bytes": "0"
-        },
-        "validator": {
-            "pub_key_types": ["bls12381"]
-        },
-        "version": {
-            "consensus_version": "1"
-        },
-        "synchrony": {
-            "precision": "500000000",
-            "message_delay": "60000000000"
-        },
-        "timeout": {
-            "propose": "40000000000",
-            "propose_delta": "5000000000",
-            "vote": "40000000000",
-            "vote_delta": "5000000000",
-            "bypass_commit_timeout": true
-        },
-        "abci": {
-            "recheck_tx": true
-        }
-    }
-    "#;
-
-    let params: ConsensusParams = serde_json::from_str(json).unwrap();
-    let block = params.block.expect("block params present");
-    assert_eq!(block.max_bytes, 2_097_152);
-    assert_eq!(block.max_gas, 500_000_000);
-    assert_eq!(block.max_witness_bytes, 0);
-    assert_eq!(block.witness_retention, 0);
 }

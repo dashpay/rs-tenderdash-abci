@@ -363,4 +363,17 @@ mod serde_tests {
             );
         }
     }
+
+    #[test]
+    fn validator_and_abci_fields_default_when_omitted_in_json() {
+        let json = r#"{"validator": {"threshold": 0}, "abci": {}}"#;
+        let params: ConsensusParams = serde_json::from_str(json).unwrap();
+
+        let validator = params.validator.as_ref().expect("validator present");
+        assert!(validator.pub_key_types.is_empty());
+        assert_eq!(validator.voting_power_threshold, Some(0));
+
+        let abci = params.abci.as_ref().expect("abci present");
+        assert!(!abci.recheck_tx);
+    }
 }

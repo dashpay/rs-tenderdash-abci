@@ -244,6 +244,7 @@ mod serde_tests {
         let value = serde_json::to_value(parsed).unwrap();
         assert_eq!(value["max_witness_bytes"], serde_json::json!("1048576"));
         assert_eq!(value["witness_retention"], serde_json::json!("100000"));
+
         // Absent witness fields still default to zero for legacy JSON.
         let legacy: BlockParams =
             serde_json::from_str(r#"{"max_bytes":"2097152","max_gas":"500000000"}"#).unwrap();

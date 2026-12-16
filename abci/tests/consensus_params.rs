@@ -223,7 +223,10 @@ fn hashed_params_v2_matches_hand_encoded_canonical_bytes() {
 
     assert_eq!(HASHED_PARAMS_V2_DOMAIN, b"tenderdash/consensus-params/v2\0");
     let hash = hashed_params_v2_hash(&params).unwrap();
-    assert_eq!(hash.len(), 32);
+    assert_eq!(
+        hex::encode(hash),
+        "80148e11b06ef30f8a2a8d09a29f97b5986c70180cd55889e77d227bf2d38f37"
+    );
 }
 
 #[test]
@@ -379,5 +382,8 @@ fn hashed_params_v2_accepts_incomplete_params_with_positive_liveness() {
         encoded,
         hex::decode("080380018094ebdc03880180e497d012").unwrap()
     );
-    assert!(hashed_params_v2_hash(&params).is_ok());
+    assert_eq!(
+        hex::encode(hashed_params_v2_hash(&params).unwrap()),
+        "d724494a8c9dafb98a4bb8d95489ec580ce434c4f8ef7328929e435541bae01d"
+    );
 }

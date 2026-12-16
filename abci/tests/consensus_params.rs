@@ -2,7 +2,7 @@
 //!
 //! Test vector file `abci/tests/data/consensus-params-commitment-vectors.json` is
 //! copied byte-identically from Tenderdash commit
-//! `6b5e7cbe18994f1003479bfbb8a0e223798ac130`
+//! `1b85c1db68761f3b207b0a00d6af09543a2a2a82`
 //! (`spec/consensus/consensus-params-commitment-vectors.json`).
 
 #![cfg(feature = "crypto")]
@@ -71,7 +71,7 @@ fn hashed_params_v2_matches_all_valid_vectors() {
     let valid = root["valid"]
         .as_array()
         .expect("vectors JSON has `valid` array");
-    assert_eq!(valid.len(), 19, "expected 19 valid vectors");
+    assert_eq!(valid.len(), 17, "expected 17 valid vectors");
 
     for entry in valid {
         let name = entry["name"].as_str().expect("vector name");
@@ -94,6 +94,38 @@ fn hashed_params_v2_matches_all_valid_vectors() {
             hex::encode(hash),
             expected_hash,
             "hash mismatch for {name:?}"
+        );
+    }
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn hashed_params_v2_rejects_all_invalid_params_vectors() {
+    let raw = include_str!("data/consensus-params-commitment-vectors.json");
+    let root: serde_json::Value = serde_json::from_str(raw).expect("parse vectors JSON");
+    let invalid_params = root["invalid_params"]
+        .as_array()
+        .expect("vectors JSON has `invalid_params` array");
+    assert_eq!(invalid_params.len(), 6, "expected 6 invalid_params vectors");
+
+    for entry in invalid_params {
+        let name = entry["name"].as_str().expect("vector name");
+        let params: ConsensusParams = serde_json::from_value(entry["params"].clone())
+            .unwrap_or_else(|e| panic!("deserialize params failed for {name:?}: {e}"));
+
+        assert!(
+            matches!(
+                hashed_params_v2_encode(&params),
+                Err(HashedParamsError::NonPositiveProposerLiveness { .. })
+            ),
+            "expected NonPositiveProposerLiveness on encode for {name:?}"
+        );
+        assert!(
+            matches!(
+                hashed_params_v2_hash(&params),
+                Err(HashedParamsError::NonPositiveProposerLiveness { .. })
+            ),
+            "expected NonPositiveProposerLiveness on hash for {name:?}"
         );
     }
 }
@@ -134,6 +166,7 @@ fn hashed_params_v2_matches_hand_encoded_canonical_bytes() {
         abci: Some(AbciParams { recheck_tx: true }),
     };
 
+    // Tag 8 (validator_voting_power_threshold) is plain uint64, so 0 is omitted.
     let expected_hex = format!(
         "0803\
          1001\
@@ -141,7 +174,6 @@ fn hashed_params_v2_matches_hand_encoded_canonical_bytes() {
          2002\
          2803\
          3a08{}3a07{}\
-         4000\
          480450055806600768087009\
          7801\
          80010a8801ac02\
@@ -152,6 +184,42 @@ fn hashed_params_v2_matches_hand_encoded_canonical_bytes() {
 
     let encoded = hashed_params_v2_encode(&params).unwrap();
     assert_eq!(hex::encode(&encoded), expected_hex);
+
+    // Omitted threshold (None) also maps to 0 and produces identical bytes.
+    let mut none_threshold = params.clone();
+    none_threshold
+        .validator
+        .as_mut()
+        .unwrap()
+        .voting_power_threshold = None;
+    assert_eq!(hashed_params_v2_encode(&none_threshold).unwrap(), encoded);
+
+    // Positive threshold is encoded at tag 8 (0x40).
+    let mut pos_threshold = params.clone();
+    pos_threshold
+        .validator
+        .as_mut()
+        .unwrap()
+        .voting_power_threshold = Some(1);
+    let expected_pos_hex = format!(
+        "0803\
+         1001\
+         18ffffffffffffffffff01\
+         2002\
+         2803\
+         3a08{}3a07{}\
+         4001\
+         480450055806600768087009\
+         7801\
+         80010a8801ac02\
+         980101",
+        hex::encode("bls12381"),
+        hex::encode("ed25519"),
+    );
+    assert_eq!(
+        hex::encode(hashed_params_v2_encode(&pos_threshold).unwrap()),
+        expected_pos_hex
+    );
 
     assert_eq!(HASHED_PARAMS_V2_DOMAIN, b"tenderdash/consensus-params/v2\0");
     let hash = hashed_params_v2_hash(&params).unwrap();
@@ -190,7 +258,52 @@ fn hashed_params_v2_rejects_unsupported_consensus_versions() {
 }
 
 #[test]
-fn hashed_params_v2_liveness_pair_defaults() {
+fn hashed_params_v2_rejects_non_positive_proposer_liveness() {
+    let cases: &[(Option<i64>, Option<i64>, i64, i64)] = &[
+        (None, None, 0, 0),
+        (Some(0), Some(0), 0, 0),
+        (Some(10_000_000_000), Some(0), 10_000_000_000, 0),
+        (Some(0), Some(1_000_000_000), 0, 1_000_000_000),
+        (Some(10_000_000_000), None, 10_000_000_000, 0),
+        (None, Some(1_000_000_000), 0, 1_000_000_000),
+        (Some(-1), Some(5_000_000_000), -1, 5_000_000_000),
+        (Some(1_000_000_000), Some(-1), 1_000_000_000, -1),
+    ];
+
+    for &(hb, sil, expected_hb, expected_sil) in cases {
+        let mut params = sample_v3_params();
+        let timeout = params.timeout.as_mut().unwrap();
+        timeout.proposer_heartbeat = hb.and_then(dur_ns);
+        timeout.proposer_silence = sil.and_then(dur_ns);
+
+        let expected_err = HashedParamsError::NonPositiveProposerLiveness {
+            heartbeat_ns: expected_hb,
+            silence_ns: expected_sil,
+        };
+        assert_eq!(
+            hashed_params_v2_encode(&params),
+            Err(expected_err.clone()),
+            "encode hb={hb:?} sil={sil:?}"
+        );
+        assert_eq!(
+            hashed_params_v2_hash(&params),
+            Err(expected_err),
+            "hash hb={hb:?} sil={sil:?}"
+        );
+    }
+
+    let mut no_timeout = sample_v3_params();
+    no_timeout.timeout = None;
+    let expected_zero = HashedParamsError::NonPositiveProposerLiveness {
+        heartbeat_ns: 0,
+        silence_ns: 0,
+    };
+    assert_eq!(
+        hashed_params_v2_encode(&no_timeout),
+        Err(expected_zero.clone())
+    );
+    assert_eq!(hashed_params_v2_hash(&no_timeout), Err(expected_zero));
+
     let hash_with_pair = |heartbeat_ns: i64, silence_ns: i64| -> [u8; 32] {
         let mut params = sample_v3_params();
         let timeout = params.timeout.as_mut().unwrap();
@@ -198,40 +311,6 @@ fn hashed_params_v2_liveness_pair_defaults() {
         timeout.proposer_silence = dur_ns(silence_ns);
         hashed_params_v2_hash(&params).unwrap()
     };
-
-    assert_eq!(
-        hash_with_pair(0, 0),
-        hash_with_pair(1_000_000_000, 5_000_000_000)
-    );
-    assert_eq!(
-        hash_with_pair(10_000_000_000, 0),
-        hash_with_pair(10_000_000_000, 50_000_000_000)
-    );
-    assert_eq!(
-        hash_with_pair(0, 1_000_000_000),
-        hash_with_pair(200_000_000, 1_000_000_000)
-    );
-    // The derived heartbeat is capped at 1s, the derived silence is at least 5s.
-    assert_eq!(
-        hash_with_pair(0, 10_000_000_000),
-        hash_with_pair(1_000_000_000, 10_000_000_000)
-    );
-    assert_eq!(
-        hash_with_pair(500_000_000, 0),
-        hash_with_pair(500_000_000, 5_000_000_000)
-    );
-    // A negative heartbeat wraps in the multiplication, as Tenderdash's Go code does.
-    let wrapping_hb = i64::MIN / 5 - 1;
-    assert_eq!(
-        hash_with_pair(wrapping_hb, 0),
-        hash_with_pair(wrapping_hb, i64::MAX - 1)
-    );
-    // Heartbeat above i64::MAX / 5 saturates silence to i64::MAX.
-    let huge_hb = i64::MAX / 5 + 1;
-    assert_eq!(
-        hash_with_pair(huge_hb, 0),
-        hash_with_pair(huge_hb, i64::MAX)
-    );
     assert_ne!(
         hash_with_pair(2_000_000_000, 9_000_000_000),
         hash_with_pair(2_000_000_000, 10_000_000_000)
@@ -281,15 +360,20 @@ fn hashed_params_v2_rejects_invalid_and_overflowing_durations() {
 }
 
 #[test]
-fn hashed_params_v2_accepts_incomplete_params_without_completeness_check() {
+fn hashed_params_v2_accepts_incomplete_params_with_positive_liveness() {
     let params = ConsensusParams {
         version: Some(VersionParams {
             consensus_version: 3,
         }),
+        timeout: Some(TimeoutParams {
+            proposer_heartbeat: dur_ns(1_000_000_000),
+            proposer_silence: dur_ns(5_000_000_000),
+            ..Default::default()
+        }),
         ..Default::default()
     };
 
-    // consensus_version = 3 plus the derived default liveness pair (1s, 5s); matches Tenderdash.
+    // consensus_version = 3 plus explicit positive liveness pair (1s, 5s); all other fields omitted.
     let encoded = hashed_params_v2_encode(&params).unwrap();
     assert_eq!(
         encoded,

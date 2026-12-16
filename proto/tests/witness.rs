@@ -240,6 +240,7 @@ fn legacy_wire_messages_without_witness_fields_decode_to_defaults() {
     assert_eq!(check_tx.tx, b"ab");
     assert_eq!(check_tx.r#type, i32::from(CheckTxType::Recheck));
     assert!(check_tx.witness.is_empty());
+    assert_eq!(check_tx.encode_to_vec(), check_tx_wire);
 
     // RequestPrepareProposal: field 1 (max_tx_bytes = 128) = 0x08 0x80 0x01,
     // field 2 (txs[0] = b"tx") = 0x12 0x02 't' 'x', field 5 (height = 9) = 0x28 0x09
@@ -250,6 +251,7 @@ fn legacy_wire_messages_without_witness_fields_decode_to_defaults() {
     assert_eq!(prepare.height, 9);
     assert!(prepare.witnesses.is_empty());
     assert_eq!(prepare.max_witness_bytes, 0);
+    assert_eq!(prepare.encode_to_vec(), prepare_wire);
 
     // RequestProcessProposal: field 1 (txs[0] = b"tx") = 0x0a 0x02 't' 'x',
     // field 5 (height = 9) = 0x28 0x09
@@ -260,6 +262,7 @@ fn legacy_wire_messages_without_witness_fields_decode_to_defaults() {
     assert!(process.witnesses.is_empty());
     assert!(!process.witnesses_omitted);
     assert!(process.witness_part_set_header.is_none());
+    assert_eq!(process.encode_to_vec(), process_wire);
 
     // TxRecord: field 1 (action = Unmodified = 1) = 0x08 0x01,
     // field 2 (tx = b"tx") = 0x12 0x02 't' 'x'
@@ -268,28 +271,36 @@ fn legacy_wire_messages_without_witness_fields_decode_to_defaults() {
     assert_eq!(tx_record.action, i32::from(TxAction::Unmodified));
     assert_eq!(tx_record.tx, b"tx");
     assert!(tx_record.witness.is_empty());
+    assert_eq!(tx_record.encode_to_vec(), tx_record_wire);
 
     // Block (empty legacy message): no field 6
     let block = Block::decode([].as_slice()).unwrap();
     assert!(block.witness_part_set_header.is_none());
+    assert!(block.encode_to_vec().is_empty());
 
     // Proposal: field 2 (height = 7) = 0x10 0x07
-    let proposal = Proposal::decode([0x10u8, 0x07].as_slice()).unwrap();
+    let proposal_wire = [0x10u8, 0x07];
+    let proposal = Proposal::decode(proposal_wire.as_slice()).unwrap();
     assert_eq!(proposal.height, 7);
     assert!(proposal.witness_part_set_header.is_none());
+    assert_eq!(proposal.encode_to_vec(), proposal_wire);
 
     // CanonicalProposal: field 7 (chain_id = "dash") = 0x3a 0x04 'd' 'a' 's' 'h'
-    let canonical =
-        CanonicalProposal::decode([0x3au8, 0x04, b'd', b'a', b's', b'h'].as_slice()).unwrap();
+    let canonical_wire = [0x3au8, 0x04, b'd', b'a', b's', b'h'];
+    let canonical = CanonicalProposal::decode(canonical_wire.as_slice()).unwrap();
     assert_eq!(canonical.chain_id, "dash");
     assert!(canonical.witness_part_set_header.is_none());
+    assert_eq!(canonical.encode_to_vec(), canonical_wire);
 }
 
 #[cfg(feature = "serde")]
 mod serde_tests {
+    use serde_json::json;
     use tenderdash_proto::{
         abci::{RequestCheckTx, RequestPrepareProposal, RequestProcessProposal, TxRecord},
-        types::{Block, CanonicalProposal, PartSetHeader, Proposal},
+        types::{
+            Block, CanonicalPartSetHeader, CanonicalProposal, PartSetHeader, Proposal, WitnessData,
+        },
     };
 
     #[test]
@@ -394,6 +405,110 @@ mod serde_tests {
         .unwrap();
         assert_eq!(canonical.chain_id, "dash");
         assert!(canonical.witness_part_set_header.is_none());
+    }
+
+    #[test]
+    fn populated_witness_fields_serde_shape() {
+        let check_tx = RequestCheckTx {
+            tx: vec![1, 2],
+            r#type: 0,
+            witness: vec![3, 4],
+        };
+        let value = serde_json::to_value(&check_tx).unwrap();
+        assert_eq!(value["witness"], json!([3, 4]));
+        assert_eq!(
+            serde_json::from_value::<RequestCheckTx>(value).unwrap(),
+            check_tx
+        );
+
+        let prepare = RequestPrepareProposal {
+            witnesses: vec![vec![5, 6], Vec::new()],
+            max_witness_bytes: 1_048_576,
+            ..Default::default()
+        };
+        let value = serde_json::to_value(&prepare).unwrap();
+        assert_eq!(value["witnesses"], json!([[5, 6], []]));
+        assert_eq!(value["max_witness_bytes"], json!(1_048_576));
+        assert_eq!(
+            serde_json::from_value::<RequestPrepareProposal>(value).unwrap(),
+            prepare
+        );
+
+        let process = RequestProcessProposal {
+            witnesses: vec![vec![7, 8]],
+            witnesses_omitted: true,
+            witness_part_set_header: Some(PartSetHeader {
+                total: 2,
+                hash: vec![0xaa, 0xbb],
+            }),
+            ..Default::default()
+        };
+        let value = serde_json::to_value(&process).unwrap();
+        assert_eq!(value["witnesses"], json!([[7, 8]]));
+        assert_eq!(value["witnesses_omitted"], json!(true));
+        assert_eq!(
+            value["witness_part_set_header"],
+            json!({"total": 2, "hash": "AABB"})
+        );
+        assert_eq!(
+            serde_json::from_value::<RequestProcessProposal>(value).unwrap(),
+            process
+        );
+
+        let tx_record = TxRecord {
+            action: 1,
+            tx: vec![9, 10],
+            witness: vec![11, 12],
+        };
+        let value = serde_json::to_value(&tx_record).unwrap();
+        assert_eq!(value["witness"], json!([11, 12]));
+        assert_eq!(
+            serde_json::from_value::<TxRecord>(value).unwrap(),
+            tx_record
+        );
+
+        let witness_data = WitnessData {
+            witnesses: vec![vec![13, 14], Vec::new()],
+        };
+        let value = serde_json::to_value(&witness_data).unwrap();
+        assert_eq!(value["witnesses"], json!([[13, 14], []]));
+        assert_eq!(
+            serde_json::from_value::<WitnessData>(value).unwrap(),
+            witness_data
+        );
+
+        let proposal = Proposal {
+            height: 7,
+            witness_part_set_header: Some(PartSetHeader {
+                total: 3,
+                hash: vec![0xcc, 0xdd],
+            }),
+            ..Default::default()
+        };
+        let value = serde_json::to_value(&proposal).unwrap();
+        assert_eq!(
+            value["witness_part_set_header"],
+            json!({"total": 3, "hash": "CCDD"})
+        );
+        assert_eq!(serde_json::from_value::<Proposal>(value).unwrap(), proposal);
+
+        let canonical = CanonicalProposal {
+            chain_id: "dash".to_string(),
+            witness_part_set_header: Some(CanonicalPartSetHeader {
+                total: 4,
+                hash: vec![0x11, 0x12],
+            }),
+            ..Default::default()
+        };
+        let value = serde_json::to_value(&canonical).unwrap();
+        assert_eq!(
+            value["witness_part_set_header"],
+            json!({"total": 4, "hash": [17, 18]})
+        );
+        assert_eq!(
+            serde_json::from_value::<CanonicalProposal>(value).unwrap(),
+            canonical
+        );
     }
 }
 

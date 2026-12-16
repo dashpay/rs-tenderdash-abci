@@ -229,8 +229,14 @@ pub static CUSTOM_FIELD_ATTRIBUTES: &[(&str, &str)] = &[
         QUOTED_WITH_DEFAULT,
     ),
     (".tendermint.types.BlockParams.max_gas", QUOTED_WITH_DEFAULT),
-    (".tendermint.types.BlockParams.max_witness_bytes", DEFAULT),
-    (".tendermint.types.BlockParams.witness_retention", DEFAULT),
+    (
+        ".tendermint.types.BlockParams.max_witness_bytes",
+        QUOTED_WITH_DEFAULT,
+    ),
+    (
+        ".tendermint.types.BlockParams.witness_retention",
+        QUOTED_WITH_DEFAULT,
+    ),
     (
         ".tendermint.types.EvidenceParams.max_age_num_blocks",
         QUOTED_WITH_DEFAULT,

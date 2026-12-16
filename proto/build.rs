@@ -10,8 +10,8 @@ use tenderdash_proto_compiler::{GenerationMode, resolve_output_base};
 /// `OUT_DIR`, for generated files. Exits with status 1 if the output directory
 /// cannot be resolved or protobuf generation returns an error.
 fn main() {
-    // Pinned to Tenderdash dev commit after dashpay/tenderdash#1704 (merged);
-    // TODO: re-pin to a Tenderdash dev tag/release once cut.
+    // Pinned to the Tenderdash dev commit that merged dashpay/tenderdash#1704.
+    // TODO: re-pin to a Tenderdash dev tag/release once cut and remove this comment.
     const DEFAULT_VERSION: &str = "1b85c1db68761f3b207b0a00d6af09543a2a2a82";
 
     // check if TENDERDASH_COMMITISH is already set; if not, set it to the current

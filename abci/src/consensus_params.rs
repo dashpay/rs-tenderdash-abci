@@ -9,9 +9,6 @@ use tenderdash_proto::{
 /// Domain-separation prefix (`ASCII("tenderdash/consensus-params/v2") || 0x00`) prepended to the canonical snapshot bytes before hashing.
 pub const HASHED_PARAMS_V2_DOMAIN: &[u8] = b"tenderdash/consensus-params/v2\0";
 
-const DEFAULT_PROPOSER_HEARTBEAT_NS: i64 = 1_000_000_000;
-const DEFAULT_PROPOSER_SILENCE_NS: i64 = 5_000_000_000;
-const PROPOSER_SILENCE_HEARTBEATS: i64 = 5;
 const NANOS_PER_SECOND: i128 = 1_000_000_000;
 
 /// Errors returned when `ConsensusParams` cannot be encoded or hashed as `HashedParamsV2`.
@@ -20,6 +17,17 @@ pub enum HashedParamsError {
     /// The consensus version has no `HashedParamsV2` commitment rule (below 3 or undefined).
     #[error("consensus version {0} has no HashedParamsV2 commitment rule")]
     UnsupportedConsensusVersion(i32),
+
+    /// Both proposer liveness timeouts must be explicitly set and positive for consensus version 3.
+    #[error(
+        "timeout.proposer_heartbeat ({heartbeat_ns}ns) and timeout.proposer_silence ({silence_ns}ns) must both be positive for HashedParamsV2"
+    )]
+    NonPositiveProposerLiveness {
+        /// Parsed `timeout.proposer_heartbeat` duration in nanoseconds (`0` when omitted).
+        heartbeat_ns: i64,
+        /// Parsed `timeout.proposer_silence` duration in nanoseconds (`0` when omitted).
+        silence_ns: i64,
+    },
 
     /// A protobuf `Duration` field has out-of-range nanos or mismatched signs between seconds and nanos.
     #[error("invalid duration in {field} (seconds={seconds}, nanos={nanos})")]
@@ -46,9 +54,11 @@ pub enum HashedParamsError {
 
 /// Encode `params` into the canonical `HashedParamsV2` protobuf bytes.
 ///
-/// Performs no completeness check on `params`: omitted groups or fields default to zero,
-/// except the proposer liveness pair whose effective defaults are derived per Tenderdash's
-/// `TimeoutParamsOrDefaults`.
+/// Rejects unsupported consensus versions, invalid or out-of-range durations, and
+/// omitted or non-positive `timeout.proposer_heartbeat` / `timeout.proposer_silence`.
+/// Other omitted groups or fields default to zero, and both `None` and `Some(0)` for
+/// `validator.voting_power_threshold` map to `0` (quorum default, omitted from the
+/// canonical encoding).
 pub fn hashed_params_v2_encode(params: &ConsensusParams) -> Result<Vec<u8>, HashedParamsError> {
     let snapshot = build_snapshot(params)?;
     Ok(snapshot.encode_to_vec())
@@ -78,16 +88,20 @@ fn build_snapshot(params: &ConsensusParams) -> Result<HashedParamsV2, HashedPara
     let timeout = params.timeout.as_ref();
     let abci = params.abci.as_ref();
 
-    let raw_heartbeat_ns = duration_to_nanos(
+    let timeout_proposer_heartbeat_ns = duration_to_nanos(
         timeout.and_then(|t| t.proposer_heartbeat.as_ref()),
         "timeout.proposer_heartbeat",
     )?;
-    let raw_silence_ns = duration_to_nanos(
+    let timeout_proposer_silence_ns = duration_to_nanos(
         timeout.and_then(|t| t.proposer_silence.as_ref()),
         "timeout.proposer_silence",
     )?;
-    let (timeout_proposer_heartbeat_ns, timeout_proposer_silence_ns) =
-        effective_liveness_pair(raw_heartbeat_ns, raw_silence_ns);
+    if timeout_proposer_heartbeat_ns <= 0 || timeout_proposer_silence_ns <= 0 {
+        return Err(HashedParamsError::NonPositiveProposerLiveness {
+            heartbeat_ns: timeout_proposer_heartbeat_ns,
+            silence_ns: timeout_proposer_silence_ns,
+        });
+    }
 
     Ok(HashedParamsV2 {
         consensus_version,
@@ -102,7 +116,9 @@ fn build_snapshot(params: &ConsensusParams) -> Result<HashedParamsV2, HashedPara
         validator_pub_key_types: validator
             .map(|v| v.pub_key_types.clone())
             .unwrap_or_default(),
-        validator_voting_power_threshold: validator.and_then(|v| v.voting_power_threshold),
+        validator_voting_power_threshold: validator
+            .and_then(|v| v.voting_power_threshold)
+            .unwrap_or(0),
         synchrony_message_delay_ns: duration_to_nanos(
             synchrony.and_then(|s| s.message_delay.as_ref()),
             "synchrony.message_delay",
@@ -156,24 +172,4 @@ fn duration_to_nanos(
         seconds: duration.seconds,
         nanos: duration.nanos,
     })
-}
-
-fn effective_liveness_pair(heartbeat_ns: i64, silence_ns: i64) -> (i64, i64) {
-    match (heartbeat_ns, silence_ns) {
-        (0, 0) => (DEFAULT_PROPOSER_HEARTBEAT_NS, DEFAULT_PROPOSER_SILENCE_NS),
-        (0, silence) => (
-            DEFAULT_PROPOSER_HEARTBEAT_NS.min(silence / PROPOSER_SILENCE_HEARTBEATS),
-            silence,
-        ),
-        // Saturates above `i64::MAX / 5` and wraps below, like Tenderdash's `TimeoutParamsOrDefaults`.
-        (heartbeat, 0) => (
-            heartbeat,
-            if heartbeat > i64::MAX / PROPOSER_SILENCE_HEARTBEATS {
-                i64::MAX
-            } else {
-                DEFAULT_PROPOSER_SILENCE_NS.max(heartbeat.wrapping_mul(PROPOSER_SILENCE_HEARTBEATS))
-            },
-        ),
-        pair => pair,
-    }
 }

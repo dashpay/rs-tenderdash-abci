@@ -5,13 +5,14 @@ use tenderdash_proto_compiler::{GenerationMode, resolve_output_base};
 /// Generate Tenderdash protobuf bindings for the enabled client/server features
 /// and always generate the no-std bindings.
 ///
-/// Defaults `TENDERDASH_COMMITISH` to `v2.0.0` when unset, empty, or not
-/// valid Unicode. Uses `TENDERDASH_PROTO_OUT_DIR`, falling back to Cargo's
+/// Defaults `TENDERDASH_COMMITISH` to `DEFAULT_VERSION` when unset, empty, or
+/// not valid Unicode. Uses `TENDERDASH_PROTO_OUT_DIR`, falling back to Cargo's
 /// `OUT_DIR`, for generated files. Exits with status 1 if the output directory
 /// cannot be resolved or protobuf generation returns an error.
 fn main() {
-    // default Tenderdash version to use if TENDERDASH_COMMITISH is not set
-    const DEFAULT_VERSION: &str = "v2.0.0";
+    // Pinned to the Tenderdash dev commit that merged dashpay/tenderdash#1704.
+    // TODO: re-pin to a Tenderdash dev tag/release once cut and remove this comment.
+    const DEFAULT_VERSION: &str = "1b85c1db68761f3b207b0a00d6af09543a2a2a82";
 
     // check if TENDERDASH_COMMITISH is already set; if not, set it to the current
     // version

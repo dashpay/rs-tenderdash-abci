@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0-dev.1] - 2026-12-17
+
+### Added
+
+- `ServerBuilder::with_max_message_size` configures the socket message body limit in bytes. The crate exports `DEFAULT_MAX_MESSAGE_SIZE` alongside `ServerBuilder` (#238).
+
+### Changed
+
+- The default Tenderdash version for generating bindings moves from `v2.0.0` to `v2.1.0-dev.1`. The ABCI definitions and protocol version (`1.5.0`) are unchanged. The `info` handshake still accepts ABCI `^1.5`.
+- TCP and Unix socket servers now close the connection when a request or response body exceeds 100 MiB by default, matching Tenderdash's limit. The previous codec had no body size limit (#238).
+- Before deploying the matching Tenderdash node, verify DAPI handles the changed broadcast errors `-32006`, `-32010` and `-32002` (dashpay/tenderdash#1691 and dashpay/tenderdash#1749).
+- `tenderdash-abci` and `tenderdash-proto` now require `bytes` 1.11.1 or later (#238).
+
+### Fixed
+
+- The socket server avoids copying entire messages for tracing and skips formatting successful responses when trace logging is off (#238).
+
+[2.1.0-dev.1]: https://github.com/dashpay/rs-tenderdash-abci/compare/v2.0.0...v2.1.0-dev.1
+
 ## [2.0.0] - 2026-11-26
 
 ### Changed

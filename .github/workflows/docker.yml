@@ -4,8 +4,15 @@ name: Docker
 on:
   workflow_dispatch:
   pull_request:
-    # `closed` only cancels the PR's older runs through the concurrency group
-    types: [opened, synchronize, reopened, closed]
+    # `closed` and `converted_to_draft` only cancel the PR's older runs
+    # through the concurrency group
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+      - converted_to_draft
+      - closed
     paths-ignore:
       - "docs/**"
   push:
@@ -22,7 +29,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.event.action != 'closed'
+    if: github.event.action != 'closed' && !github.event.pull_request.draft
     strategy:
       matrix:
         os: [alpine, debian]

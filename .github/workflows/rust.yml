@@ -3,8 +3,15 @@ name: Rust
 
 on:
   pull_request:
-    # `closed` only cancels the PR's older runs through the concurrency group
-    types: [opened, synchronize, reopened, closed]
+    # `closed` and `converted_to_draft` only cancel the PR's older runs
+    # through the concurrency group
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+      - converted_to_draft
+      - closed
     paths-ignore:
       - "docs/**"
   push:
@@ -21,7 +28,7 @@ concurrency:
 
 jobs:
   fmt:
-    if: github.event.action != 'closed'
+    if: github.event.action != 'closed' && !github.event.pull_request.draft
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
@@ -31,7 +38,7 @@ jobs:
         run: cargo fmt --all -- --check
 
   docs:
-    if: github.event.action != 'closed'
+    if: github.event.action != 'closed' && !github.event.pull_request.draft
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7

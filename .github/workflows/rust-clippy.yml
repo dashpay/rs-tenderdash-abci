@@ -10,8 +10,15 @@ on:
   push:
     branches: ["master", "develop"]
   pull_request:
-    # `closed` only cancels the PR's older runs through the concurrency group
-    types: [opened, synchronize, reopened, closed]
+    # `closed` and `converted_to_draft` only cancel the PR's older runs
+    # through the concurrency group
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+      - converted_to_draft
+      - closed
     # The branches below must be a subset of the branches above
     branches: ["master", "develop"]
   schedule:
@@ -23,7 +30,7 @@ concurrency:
 
 jobs:
   rust-clippy-analyze:
-    if: github.event.action != 'closed'
+    if: github.event.action != 'closed' && !github.event.pull_request.draft
     name: Run rust-clippy analyzing
     runs-on: ubuntu-26.04
     permissions:

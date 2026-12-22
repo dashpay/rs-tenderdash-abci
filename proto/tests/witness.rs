@@ -360,6 +360,9 @@ mod serde_tests {
         assert!(!process.witnesses_omitted);
         assert!(process.witness_part_set_header.is_none());
 
+        let witness_data: WitnessData = serde_json::from_str("{}").unwrap();
+        assert!(witness_data.witnesses.is_empty());
+
         let block: Block = serde_json::from_str("{}").unwrap();
         assert!(block.witness_part_set_header.is_none());
 

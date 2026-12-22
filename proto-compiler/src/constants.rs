@@ -150,6 +150,7 @@ pub static CUSTOM_FIELD_ATTRIBUTES: &[(&str, &str)] = &[
         DEFAULT,
     ),
     (".tendermint.abci.TxRecord.witness", DEFAULT),
+    (".tendermint.types.WitnessData.witnesses", DEFAULT),
     (".tendermint.types.BlockID.hash", HEXSTRING),
     (".tendermint.types.BlockID.part_set_header", ALIAS_PARTS),
     (

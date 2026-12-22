@@ -117,6 +117,12 @@ pub trait Application {
         Ok(Default::default())
     }
 
+    /// Prepare a block proposal.
+    ///
+    /// `RequestPrepareProposal.version.app` is the application version of the
+    /// last committed block (zero before the first commit), not of the proposed
+    /// block. Choose `ResponsePrepareProposal.app_version` independently:
+    /// Tenderdash rejects zero.
     fn prepare_proposal(
         &self,
         _request: abci::RequestPrepareProposal,

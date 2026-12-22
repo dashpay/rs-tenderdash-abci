@@ -2,7 +2,7 @@
 //!
 //! Test vector file `abci/tests/data/consensus-params-commitment-vectors.json` is
 //! copied byte-identically from Tenderdash commit
-//! `1b85c1db68761f3b207b0a00d6af09543a2a2a82`
+//! `01f7531da34057ab7e2e0e86da7d952261a3d8eb`
 //! (`spec/consensus/consensus-params-commitment-vectors.json`).
 
 #![cfg(feature = "crypto")]

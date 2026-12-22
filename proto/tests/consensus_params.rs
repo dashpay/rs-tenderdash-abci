@@ -377,4 +377,78 @@ mod serde_tests {
         let abci = params.abci.as_ref().expect("abci present");
         assert!(!abci.recheck_tx);
     }
+
+    #[test]
+    fn stated_groups_zero_omitted_non_duration_fields_and_preserve_explicit_zero_durations() {
+        // Stated block/evidence/version/abci groups zero omitted members (e.g.
+        // block.max_gas is 0, not Tenderdash's -1 default; abci.recheck_tx is
+        // false, not true).
+        let partial: ConsensusParams = serde_json::from_str(
+            r#"{
+                "block": {"max_bytes": "22020096"},
+                "evidence": {"max_age_num_blocks": "100"},
+                "version": {},
+                "abci": {"recheck_tx": false}
+            }"#,
+        )
+        .unwrap();
+
+        let block = partial.block.as_ref().expect("block present");
+        assert_eq!(block.max_bytes, 22_020_096);
+        assert_eq!(block.max_gas, 0);
+        assert_eq!(block.max_witness_bytes, 0);
+        assert_eq!(block.witness_retention, 0);
+
+        let evidence = partial.evidence.as_ref().expect("evidence present");
+        assert_eq!(evidence.max_age_num_blocks, 100);
+        assert_eq!(evidence.max_age_duration, None);
+        assert_eq!(evidence.max_bytes, 0);
+
+        assert_eq!(partial.version.as_ref().unwrap().consensus_version, 0);
+        assert!(!partial.abci.as_ref().unwrap().recheck_tx);
+
+        // An empty stated block zeroes all fields.
+        let empty_block: ConsensusParams = serde_json::from_str(r#"{"block": {}}"#).unwrap();
+        let block = empty_block.block.as_ref().expect("block present");
+        assert_eq!(block.max_bytes, 0);
+        assert_eq!(block.max_gas, 0);
+        assert_eq!(block.max_witness_bytes, 0);
+        assert_eq!(block.witness_retention, 0);
+
+        // Explicit "0" durations stay Some(0) distinct from omitted None.
+        let zero_durs: ConsensusParams = serde_json::from_str(
+            r#"{
+                "synchrony": {"precision": "0"},
+                "timeout": {"propose": "0"}
+            }"#,
+        )
+        .unwrap();
+        let synchrony = zero_durs.synchrony.as_ref().expect("synchrony present");
+        assert_eq!(
+            synchrony.precision,
+            Some(Duration {
+                seconds: 0,
+                nanos: 0,
+            })
+        );
+        assert_eq!(synchrony.message_delay, None);
+
+        let timeout = zero_durs.timeout.as_ref().expect("timeout present");
+        assert_eq!(
+            timeout.propose,
+            Some(Duration {
+                seconds: 0,
+                nanos: 0,
+            })
+        );
+        assert_eq!(timeout.propose_delta, None);
+
+        // Wrong type for validator.pub_key_types is rejected.
+        assert!(
+            serde_json::from_str::<ConsensusParams>(
+                r#"{"validator": {"pub_key_types": "bls12381"}}"#
+            )
+            .is_err()
+        );
+    }
 }

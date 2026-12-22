@@ -54,12 +54,16 @@ pub enum HashedParamsError {
 
 /// Encode `params` into the canonical `HashedParamsV2` protobuf bytes.
 ///
-/// Callers must pass Tenderdash's effective (completed) parameters (for example,
-/// from `RequestInitChain.consensus_params`). Tenderdash's genesis loader calls
-/// `ConsensusParams.Complete()`, which substitutes default `synchrony`
-/// (`precision = 505ms`, `message_delay = 12s`) when that group is omitted or
-/// all-zero; hashing a raw genesis without explicit `synchrony` will therefore
-/// differ from Tenderdash's `ConsensusHash`.
+/// Callers must pass Tenderdash's resolved effective parameters (for example,
+/// from `RequestInitChain.consensus_params`). Tenderdash's genesis decoder
+/// (`genesisConsensusParams`) applies the presence rule: an omitted or `null`
+/// group takes its default; a stated group replaces its default (so omitted
+/// `block`, `evidence`, `abci`, `version` members and `validator.pub_key_types`
+/// are zero); omitted `synchrony` and `timeout` durations and
+/// `validator.threshold` keep their defaults even inside a stated group.
+/// Because `tenderdash-proto`'s serde deserializer does not fill those defaults,
+/// hashing raw genesis JSON that omits any group or any `synchrony`/`timeout`
+/// duration will differ from Tenderdash's `ConsensusHash`.
 ///
 /// Rejects unsupported consensus versions, invalid or out-of-range durations, and
 /// omitted or non-positive `timeout.proposer_heartbeat` / `timeout.proposer_silence`.
@@ -73,10 +77,10 @@ pub fn hashed_params_v2_encode(params: &ConsensusParams) -> Result<Vec<u8>, Hash
 
 /// Compute `SHA256(HASHED_PARAMS_V2_DOMAIN || hashed_params_v2_encode(params))`.
 ///
-/// Like [`hashed_params_v2_encode`], expects Tenderdash's effective (completed)
-/// parameters; raw genesis JSON omitting `synchrony` (or leaving it all-zero)
-/// hashes differently from Tenderdash because `ConsensusParams.Complete()` fills
-/// default `synchrony` (`precision = 505ms`, `message_delay = 12s`) before hashing.
+/// Like [`hashed_params_v2_encode`], expects Tenderdash's resolved effective
+/// parameters (with any omitted groups and omitted `synchrony`/`timeout`
+/// durations already filled in per Tenderdash's genesis presence rule), since
+/// `tenderdash-proto`'s serde deserializer does not fill defaults.
 pub fn hashed_params_v2_hash(params: &ConsensusParams) -> Result<[u8; 32], HashedParamsError> {
     let encoded = hashed_params_v2_encode(params)?;
     let mut preimage = Vec::with_capacity(HASHED_PARAMS_V2_DOMAIN.len() + encoded.len());

@@ -527,6 +527,11 @@ mod tests {
         test_abci_1_5_rejects_td_1_8: ("1.4.0", "1.5.0", false),
         test_abci_1_4_accepts_td_2_0: ("1.5.0", "1.4.0", true),
 
+        // Tenderdash with consensus v3 / segwit ships ABCI 1.6.0
+        test_abci_1_6_matches_td_abci_1_6: ("1.6.0", "1.6.0", true),
+        test_abci_1_6_rejects_td_abci_1_5: ("1.5.0", "1.6.0", false),
+        test_abci_1_5_accepts_td_abci_1_6: ("1.6.0", "1.5.0", true),
+
         test_dev_td_newer: ("0.1.2-dev.1", "0.1.0", false),
         test_dev_equal: ("0.1.0-dev.1","0.1.0-dev.1",true),
         test_dev_our_newer_dev: ("0.1.0-dev.1", "0.1.0-dev.2",false),

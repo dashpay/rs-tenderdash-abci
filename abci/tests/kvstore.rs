@@ -19,6 +19,11 @@ use tracing_subscriber::filter::LevelFilter;
 
 const SOCKET: &str = "/tmp/abci.sock";
 
+// TODO: drop this explicit image tag (pass `None`) once a Tenderdash release
+// image speaking ABCI 1.6 exists.
+#[cfg(all(feature = "docker-tests", feature = "unix"))]
+const TENDERDASH_DOCKER_TAG: &str = "sha-01f7531da34057ab7e2e0e86da7d952261a3d8eb";
+
 lazy_static! {
     static ref CANCEL_TOKEN: CancellationToken = CancellationToken::new();
 }
@@ -63,7 +68,11 @@ fn test_kvstore() {
     fs::set_permissions(SOCKET, perms).expect("set perms");
 
     let socket_uri = bind_address.to_string();
-    let td = common::docker::TenderdashDocker::new("tenderdash", None, &socket_uri);
+    let td = common::docker::TenderdashDocker::new(
+        "tenderdash",
+        Some(TENDERDASH_DOCKER_TAG),
+        &socket_uri,
+    );
 
     let next_client = server.next_client();
     tracing::debug!(?next_client, "next client");

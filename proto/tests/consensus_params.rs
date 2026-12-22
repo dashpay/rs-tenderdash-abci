@@ -388,7 +388,7 @@ mod serde_tests {
                 "block": {"max_bytes": "22020096"},
                 "evidence": {"max_age_num_blocks": "100"},
                 "version": {},
-                "abci": {"recheck_tx": false}
+                "abci": {}
             }"#,
         )
         .unwrap();

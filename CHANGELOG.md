@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-12-23
+
+### Changed
+
+- **Default Tenderdash version bumped to `v2.1.0`** (was `v2.1.0-dev.1`), the first stable Tenderdash 2.1 release. The ABCI protocol version stays `1.5.0` and the generated protobuf definitions are unchanged from `v2.0.0` and `v2.1.0-dev.1`; the `info` handshake still accepts ABCI `^1.5`.
+- Updated `walkdir` dependency requirement from `2.5.0` to `3.1.1` (#247).
+- Before deploying Tenderdash `v2.1.0`, verify DAPI handles all three changed broadcast errors: `-32006` (committed transactions, dashpay/tenderdash#1691; backported for Dash Platform `v5.1.3` and included in `v5.2`) as well as `-32010` and `-32002` (admission refusals, dashpay/tenderdash#1749; shipped in Dash Platform `v5.1.2`). Note that Dash Platform `v5.1.2` does not map `-32006` yet and must stay on `dashpay/tenderdash:2.0`. See the `2.1.0-dev.1` section below for the socket server `DEFAULT_MAX_MESSAGE_SIZE` (100 MiB) and tracing changes included since `v2.0.0`.
+
+[2.1.0]: https://github.com/dashpay/rs-tenderdash-abci/compare/v2.1.0-dev.1...v2.1.0
+
 ## [2.1.0-dev.1] - 2026-12-17
 
 ### Added

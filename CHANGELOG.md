@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.0-dev.1] - 2026-12-23
+
+### Added
+
+- Bindings for Tenderdash consensus version 3: `ConsensusVersion::ConsensusVersion3`, `BlockParams.max_witness_bytes` and `witness_retention`, the `HashedParamsV2` and `WitnessData` messages, and optional witness fields on `CheckTx`, `PrepareProposal`, `ProcessProposal`, `TxRecord`, `Block`, `Proposal` and `CanonicalProposal` (#240).
+- Tenderdash genesis `consensus_params` JSON deserializes into `ConsensusParams` (#241).
+- `tenderdash_abci::consensus_params` (feature `crypto`): `hashed_params_v2_encode` and `hashed_params_v2_hash` compute the same consensus parameters encoding and hash as Tenderdash (#241).
+
+### Changed
+
+- **Breaking:** `VersionParams.app_version` is removed. The application version travels only in `ResponsePrepareProposal.app_version` and `Header.Version.App` (#240).
+- **Breaking:** struct literals of `BlockParams` and of the messages that gained witness fields need the new fields (or `..Default::default()`), and an exhaustive `match` on `ConsensusVersion` needs the new variant (#240).
+- **Breaking:** `google.protobuf.Duration` serializes to JSON as a nanosecond string instead of a number; values outside the protobuf range or with inconsistent signs are refused (#241).
+- **Breaking:** the ABCI protocol version is `2.0.0`. The `info` handshake accepts ABCI `^2.0` and rejects Tenderdash speaking any `1.x` version, including `v2.0.0`, `v2.1.0-dev.1` and development builds that report `1.6.0`. Apps built on rs-tenderdash-abci 2.x (ABCI `^1.5`) reject a Tenderdash speaking ABCI `2.0.0` (#240).
+- The default Tenderdash version for generating bindings moves from `v2.1.0-dev.1` to `v3.0.0-dev.1` (#240).
+- `RequestPrepareProposal.version.app` is the application version of the last committed block (zero before the first commit). `Application::prepare_proposal` implementations must set a nonzero `ResponsePrepareProposal.app_version` themselves rather than echo it (#240).
+
+[3.0.0-dev.1]: https://github.com/dashpay/rs-tenderdash-abci/compare/v2.1.0-dev.1...v3.0.0-dev.1
+
 ## [2.1.0-dev.1] - 2026-12-17
 
 ### Added

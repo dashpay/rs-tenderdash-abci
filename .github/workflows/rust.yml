@@ -3,6 +3,15 @@ name: Rust
 
 on:
   pull_request:
+    # `closed` and `converted_to_draft` only cancel the PR's older runs
+    # through the concurrency group
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+      - converted_to_draft
+      - closed
     paths-ignore:
       - "docs/**"
   push:
@@ -10,17 +19,16 @@ on:
       - "docs/**"
     branches:
       - master
+      - develop
       - "v*.*.*"
-jobs:
-  cleanup-runs:
-    runs-on: ubuntu-26.04
-    steps:
-      - uses: rokroskar/workflow-run-cleanup-action@master
-        env:
-          GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
-    if: "!startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/master'"
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
   fmt:
+    if: github.event.action != 'closed' && !github.event.pull_request.draft
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
@@ -30,6 +38,7 @@ jobs:
         run: cargo fmt --all -- --check
 
   docs:
+    if: github.event.action != 'closed' && !github.event.pull_request.draft
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7

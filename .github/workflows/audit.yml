@@ -1,7 +1,26 @@
 ---
 name: Audit-Check
 on:
+  pull_request:
+    # `closed` and `converted_to_draft` only cancel the PR's older runs
+    # through the concurrency group
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+      - converted_to_draft
+      - closed
+    paths:
+      - "**/Cargo.toml"
+      - "**/Cargo.lock"
   push:
+    branches:
+      - master
+      - develop
+      - "v*.*.*"
+    tags:
+      - "v*"
     paths:
       - "**/Cargo.toml"
       - "**/Cargo.lock"
@@ -10,8 +29,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   security_audit:
+    if: github.event.action != 'closed' && !github.event.pull_request.draft
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7

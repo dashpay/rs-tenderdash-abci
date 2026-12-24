@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Bindings for Tenderdash consensus version 4, block seeds: `ConsensusVersion::ConsensusVersion4`, `seed_required` in `ResponsePrepareProposal` and `ResponseProcessProposal`, `last_block_seed` in the matching requests and in `Block`, `ResponseInfo.last_block_seed_required`, and the `SeedShare` and `BlockSeed` messages.
+- `tenderdash_abci::signatures::block_seed_sign_hash` (feature `crypto`): the digest that a block seed signs.
+- `hashed_params_v2_encode` and `hashed_params_v2_hash` accept consensus version 4, which keeps the rule of version 3.
+
+### Changed
+
+- **Breaking:** struct literals of the messages that gained fields need the new fields (or `..Default::default()`), and an exhaustive `match` on `ConsensusVersion` needs the new variant.
+- **Breaking:** the ABCI protocol version is `2.1.0`: the `info` handshake refuses Tenderdash releases without block seeds.
+
 ## [3.0.0-dev.1] - 2026-12-23
 
 ### Added

@@ -11,7 +11,7 @@ use tenderdash_proto_compiler::{GenerationMode, resolve_output_base};
 /// cannot be resolved or protobuf generation returns an error.
 fn main() {
     // default Tenderdash version to use if TENDERDASH_COMMITISH is not set
-    const DEFAULT_VERSION: &str = "v3.0.0-dev.1";
+    const DEFAULT_VERSION: &str = "581177daaf855fcf4332e3313c7bacb7df33af2e";
 
     // check if TENDERDASH_COMMITISH is already set; if not, set it to the current
     // version

@@ -149,6 +149,26 @@ pub static CUSTOM_FIELD_ATTRIBUTES: &[(&str, &str)] = &[
         ".tendermint.abci.RequestProcessProposal.witnesses_omitted",
         DEFAULT,
     ),
+    (
+        ".tendermint.abci.RequestPrepareProposal.last_block_seed",
+        DEFAULT,
+    ),
+    (
+        ".tendermint.abci.RequestProcessProposal.last_block_seed",
+        DEFAULT,
+    ),
+    (
+        ".tendermint.abci.ResponsePrepareProposal.seed_required",
+        DEFAULT,
+    ),
+    (
+        ".tendermint.abci.ResponseProcessProposal.seed_required",
+        DEFAULT,
+    ),
+    (
+        ".tendermint.abci.ResponseInfo.last_block_seed_required",
+        DEFAULT,
+    ),
     (".tendermint.abci.TxRecord.witness", DEFAULT),
     (".tendermint.types.WitnessData.witnesses", DEFAULT),
     (".tendermint.types.BlockID.hash", HEXSTRING),

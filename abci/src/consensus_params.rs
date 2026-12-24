@@ -1,4 +1,4 @@
-//! Canonical `HashedParamsV2` encoding and SHA-256 commitment for consensus version 3 parameters.
+//! Canonical `HashedParamsV2` encoding and SHA-256 commitment for consensus parameters from version 3 on.
 
 use tenderdash_proto::{
     google::protobuf::Duration,
@@ -14,11 +14,11 @@ const NANOS_PER_SECOND: i128 = 1_000_000_000;
 /// Errors returned when `ConsensusParams` cannot be encoded or hashed as `HashedParamsV2`.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum HashedParamsError {
-    /// The consensus version has no `HashedParamsV2` commitment rule (below 3 or undefined).
+    /// The consensus version has no `HashedParamsV2` commitment rule (below 3, or unknown to this crate).
     #[error("consensus version {0} has no HashedParamsV2 commitment rule")]
     UnsupportedConsensusVersion(i32),
 
-    /// Both proposer liveness timeouts must be explicitly set and positive for consensus version 3.
+    /// Both proposer liveness timeouts must be explicitly set and positive from consensus version 3 on.
     #[error(
         "timeout.proposer_heartbeat ({heartbeat_ns}ns) and timeout.proposer_silence ({silence_ns}ns) must both be positive for HashedParamsV2"
     )]
@@ -91,7 +91,9 @@ pub fn hashed_params_v2_hash(params: &ConsensusParams) -> Result<[u8; 32], Hashe
 
 fn build_snapshot(params: &ConsensusParams) -> Result<HashedParamsV2, HashedParamsError> {
     let consensus_version = params.version.map_or(0, |v| v.consensus_version);
-    if consensus_version != ConsensusVersion::ConsensusVersion3 as i32 {
+    if consensus_version != ConsensusVersion::ConsensusVersion3 as i32
+        && consensus_version != ConsensusVersion::ConsensusVersion4 as i32
+    {
         return Err(HashedParamsError::UnsupportedConsensusVersion(
             consensus_version,
         ));

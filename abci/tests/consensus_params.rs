@@ -243,7 +243,7 @@ fn hashed_params_v2_rejects_unsupported_consensus_versions() {
         Err(HashedParamsError::UnsupportedConsensusVersion(0))
     );
 
-    for version in [-1, 0, 1, 2, 4, i32::MAX] {
+    for version in [-1, 0, 1, 2, 5, i32::MAX] {
         params.version = Some(VersionParams {
             consensus_version: version,
         });

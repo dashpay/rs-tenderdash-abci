@@ -198,6 +198,7 @@ impl Application for KVStoreABCI<'_> {
             app_version: 1,
             last_block_height: kvstore_lock.last_block_height() as i64,
             last_block_app_hash: kvstore_lock.calculate_persisted_state_hash().to_vec(),
+            ..Default::default()
         })
     }
 

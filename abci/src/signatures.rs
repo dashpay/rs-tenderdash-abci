@@ -39,6 +39,8 @@ use crate::{
 
 const VOTE_REQUEST_ID_PREFIX: &str = "dpbvote";
 const VOTE_EXTENSION_REQUEST_ID_PREFIX: &str = "dpevote";
+const BLOCK_SEED_REQUEST_ID_PREFIX: &str = "dpbseed";
+const BLOCK_SEED_DOMAIN: &str = "dash-platform-block-seed-v1";
 
 /// Object that can be signed/verified by Tenderdash.
 pub trait Signable: Hashable {
@@ -232,6 +234,41 @@ fn sign_hash(
     // Note: In bls-signatures for go, we do double-hashing, so we need to also do
     // it here. See: https://github.com/dashpay/bls-signatures/blob/9329803969fd325dc0d5c9029ab15669d658ed5d/go-bindings/threshold.go#L62
     lhash::sha256(&hash).to_vec()
+}
+
+/// Returns the digest that the seed of a committed block signs, to be provided
+/// directly to a signature verification function together with the public key of
+/// the quorum that committed the block.
+///
+/// `block_id_hash` is the hash that the commit of the block signs as its block
+/// ID: the message hash of its [BlockId]. The seed names no round, so a block
+/// has one seed, whichever round committed it.
+///
+/// A client that is given a seed takes `block_id_hash` from the same answer, and
+/// everything else from a verified proof. A member that follows the protocol signs
+/// for one block per height, so as long as those are enough of the quorum to
+/// commit blocks safely, a valid signature comes with one block ID hash only.
+pub fn block_seed_sign_hash(
+    chain_id: &str,
+    height: u64,
+    block_id_hash: &[u8; 32],
+    quorum_type: u8,
+    quorum_hash: &[u8; 32],
+) -> Vec<u8> {
+    let mut request_id = Vec::from(BLOCK_SEED_REQUEST_ID_PREFIX.as_bytes());
+    request_id.put_u64_le(height);
+
+    let mut sign_bytes = Vec::from(BLOCK_SEED_DOMAIN.as_bytes());
+    sign_bytes.put_u64_le(height);
+    sign_bytes.extend_from_slice(block_id_hash);
+    sign_bytes.extend_from_slice(chain_id.as_bytes());
+
+    sign_hash(
+        quorum_type,
+        quorum_hash,
+        &lhash::sha256(&request_id),
+        &lhash::sha256(&sign_bytes),
+    )
 }
 
 /// Calculate hash (sha256) of the data, using algorithms used by
@@ -582,8 +619,71 @@ pub mod tests {
             },
             version::Consensus,
         },
-        signatures::{Hashable, Signable},
+        signatures::{Hashable, Signable, block_seed_sign_hash},
     };
+
+    /// Compares with `types/testdata/block_seed_v1.json` of Tenderdash. The last
+    /// case was signed by Dash Core.
+    #[test]
+    fn block_seed_sign_hash_matches_tenderdash() {
+        for (chain_id, height, block_id_hash, quorum_type, quorum_hash, expected) in [
+            (
+                "dash-testnet-seed",
+                1,
+                "c1d4daa640a4e48f9bfc1f8c8b52d33cb3425f30621958989dc73f4cdf049536",
+                100,
+                "6e84938f19bedf6a5b1414497326860adbef983755995c70341a5a13d0612572",
+                "e2b26513f33e57986018c110e87a5b5e9a785404a4db6e1e19187b4c81429f8f",
+            ),
+            (
+                "dash-platform-block-seed-vectors-with-a-rather-long-chain-id",
+                1099511627783,
+                "75f51ef5014e9b9d384e51323b10d61c4374767556b73fe5d1d9e10fbd29df38",
+                100,
+                "c6d464d254b13cdb938a14425d488bc7def6025c3640408083e8d9d054f07cf9",
+                "46684e5afa2c57c67a15ae99d85364cefa00706509ff1cb24879472081328629",
+            ),
+            (
+                "seed-prototype-1",
+                4242,
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                106,
+                "050d98fc4dd7fb31723f521ed85e0342164f0d61fba344ae3d2d05fd4501c894",
+                "1405f88254f284c6434dd9fc2cb93367af86342dabccffc399a7f746d72c1e98",
+            ),
+        ] {
+            let hash = |s: &str| hex::decode(s).unwrap().try_into().unwrap();
+            let actual = block_seed_sign_hash(
+                chain_id,
+                height,
+                &hash(block_id_hash),
+                quorum_type,
+                &hash(quorum_hash),
+            );
+            assert_eq!(expected, hex::encode(actual));
+        }
+    }
+
+    /// The block ID hash of a seed is the message hash of the [BlockId].
+    #[test]
+    fn block_seed_block_id_hash() {
+        let block_id = BlockId {
+            hash: hex::decode("4a0dc991182f33f4f30581fc44de16dd81a5509c60c7c61cdf1d87dbf6ddfab7")
+                .unwrap(),
+            part_set_header: Some(PartSetHeader {
+                total: 42,
+                hash: hex::decode(
+                    "fc0cf8974e099ad81f6a684199b9005f719ae0513111a776aa483520084d4330",
+                )
+                .unwrap(),
+            }),
+            state_id: Vec::new(),
+        };
+        assert_eq!(
+            "75f51ef5014e9b9d384e51323b10d61c4374767556b73fe5d1d9e10fbd29df38",
+            hex::encode(block_id.calculate_msg_hash("", 0, 0).unwrap())
+        );
+    }
 
     #[test]
     /// Compare sign bytes for Vote with sign bytes generated by Tenderdash and

@@ -245,8 +245,9 @@ fn sign_hash(
 /// has one seed, whichever round committed it.
 ///
 /// A client that is given a seed takes `block_id_hash` from the same answer, and
-/// everything else from a verified proof: a quorum signs one seed per height, so
-/// a valid signature comes with one block ID hash only.
+/// everything else from a verified proof. A member that follows the protocol signs
+/// for one block per height, so as long as those are enough of the quorum to
+/// commit blocks safely, a valid signature comes with one block ID hash only.
 pub fn block_seed_sign_hash(
     chain_id: &str,
     height: u64,

@@ -2,7 +2,7 @@
 //!
 //! Test vector file `abci/tests/data/consensus-params-commitment-vectors.json` is
 //! copied byte-identically from Tenderdash commit
-//! `01f7531da34057ab7e2e0e86da7d952261a3d8eb`
+//! `a5dd525af370f46876e77257ae297a78b532fe55`
 //! (`spec/consensus/consensus-params-commitment-vectors.json`).
 
 #![cfg(feature = "crypto")]
@@ -95,6 +95,29 @@ fn hashed_params_v2_matches_all_valid_vectors() {
             expected_hash,
             "hash mismatch for {name:?}"
         );
+    }
+}
+
+/// Consensus version 4 keeps the rule of version 3: only the version itself, the first field,
+/// differs in the encoding.
+#[cfg(feature = "serde")]
+#[test]
+fn hashed_params_v2_encodes_version_4_like_version_3() {
+    let raw = include_str!("data/consensus-params-commitment-vectors.json");
+    let root: serde_json::Value = serde_json::from_str(raw).expect("parse vectors JSON");
+    for entry in root["valid"].as_array().expect("the `valid` array") {
+        let version_3 = entry["encoding"].as_str().expect("vector encoding");
+        let expected = format!("0804{}", version_3.strip_prefix("0803").expect("version 3"));
+        let mut params: ConsensusParams =
+            serde_json::from_value(entry["params"].clone()).expect("deserialize params");
+        params.version = Some(VersionParams {
+            consensus_version: 4,
+        });
+
+        let encoding = hashed_params_v2_encode(&params).expect("encode");
+        assert_eq!(hex::encode(&encoding), expected, "{}", entry["name"]);
+        let hash = lhash::sha256(&[HASHED_PARAMS_V2_DOMAIN, &encoding].concat());
+        assert_eq!(hashed_params_v2_hash(&params), Ok(hash));
     }
 }
 

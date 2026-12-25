@@ -91,9 +91,10 @@ pub fn hashed_params_v2_hash(params: &ConsensusParams) -> Result<[u8; 32], Hashe
 
 fn build_snapshot(params: &ConsensusParams) -> Result<HashedParamsV2, HashedParamsError> {
     let consensus_version = params.version.map_or(0, |v| v.consensus_version);
-    if consensus_version != ConsensusVersion::ConsensusVersion3 as i32
-        && consensus_version != ConsensusVersion::ConsensusVersion4 as i32
-    {
+    if !matches!(
+        ConsensusVersion::try_from(consensus_version),
+        Ok(ConsensusVersion::ConsensusVersion3 | ConsensusVersion::ConsensusVersion4)
+    ) {
         return Err(HashedParamsError::UnsupportedConsensusVersion(
             consensus_version,
         ));

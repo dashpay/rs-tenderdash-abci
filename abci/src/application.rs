@@ -538,6 +538,11 @@ mod tests {
         test_abci_2_0_rejects_td_abci_1_6: ("1.6.0", "2.0.0", false),
         test_abci_1_5_rejects_td_abci_2_0: ("2.0.0", "1.5.0", false),
 
+        // Tenderdash with consensus v4 / block seeds ships ABCI 2.1.0
+        test_abci_2_1_matches_td_abci_2_1: ("2.1.0", "2.1.0", true),
+        test_abci_2_1_rejects_td_abci_2_0: ("2.0.0", "2.1.0", false),
+        test_abci_2_0_accepts_td_abci_2_1: ("2.1.0", "2.0.0", true),
+
         test_dev_td_newer: ("0.1.2-dev.1", "0.1.0", false),
         test_dev_equal: ("0.1.0-dev.1","0.1.0-dev.1",true),
         test_dev_our_newer_dev: ("0.1.0-dev.1", "0.1.0-dev.2",false),
